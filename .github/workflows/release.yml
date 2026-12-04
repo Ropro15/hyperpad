@@ -2,11 +2,6 @@ name: Release build
 
 on:
   workflow_dispatch:
-    inputs:
-      tag:
-        description: 'Existing release tag to attach assets to'
-        required: true
-        default: 'v1.5.1'
 
 permissions:
   contents: write
@@ -32,6 +27,12 @@ jobs:
         shell: pwsh
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/make_source_zip.ps1
 
+      - name: Resolve release tag
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          "RELEASE_TAG=v$version" >> $env:GITHUB_ENV
+
       - name: Write checksums
         shell: pwsh
         run: |
@@ -51,4 +52,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          gh release upload "${{ inputs.tag }}" "dist/HyperPad-$version.exe" "dist/HyperPad-$version-source.zip" "dist/SHA256SUMS.txt" --clobber --repo "${{ github.repository }}"
+          gh release upload "$env:RELEASE_TAG" "dist/HyperPad-$version.exe" "dist/HyperPad-$version-source.zip" "dist/SHA256SUMS.txt" --clobber --repo "${{ github.repository }}"
