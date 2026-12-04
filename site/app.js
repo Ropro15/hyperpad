@@ -118,10 +118,16 @@
       tab.setAttribute('aria-selected', String(active));
       tab.tabIndex = active ? 0 : -1;
     });
-    shots.forEach((img) => img.classList.toggle('is-active', img.dataset.shot === key));
+    shots.forEach((img) => {
+      const active = img.dataset.shot === key;
+      img.classList.toggle('is-active', active);
+      img.setAttribute('aria-hidden', String(!active));
+    });
     if (caption) caption.textContent = SHOTS[key].caption;
     if (title) title.textContent = SHOTS[key].title;
   }
+
+  pickShot('live');
 
   tabs.forEach((tab, index) => {
     tab.tabIndex = index === 0 ? 0 : -1;
