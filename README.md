@@ -2,7 +2,7 @@
 
 **A desktop controller studio for PS5, PS4, Xbox and anything the Gamepad API understands.**
 
-Live input surface, DualSense lightbar and adaptive-trigger control over WebHID, stick tuning, remapping, a test lab with drift/trigger diagnostics, a macro timeline and a click-through stream overlay. Local, portable, no drivers and no game injection.
+Live input surface, DualSense lightbar and adaptive-trigger control over WebHID, stick tuning, a 100-point feel lab, remapping, a test lab with drift/trigger diagnostics, a macro timeline and a click-through stream overlay. Local, portable, no drivers and no game injection.
 
 **Site:** https://hyperpad-7m0bfi.freebuff.site — download, screenshots and the full feature tour.
 
@@ -10,7 +10,7 @@ Live input surface, DualSense lightbar and adaptive-trigger control over WebHID,
 
 Grab the latest portable Windows build from [the site](https://hyperpad-7m0bfi.freebuff.site) or [Releases](https://github.com/Ropro15/hyperpad/releases/latest):
 
-- `HyperPad-1.4.0.exe` — Windows 10/11 x64, ~68 MB, no installer, no admin rights
+- `HyperPad-1.5.0.exe` — Windows 10/11 x64, ~69 MB, no installer, no admin rights
 - Unsigned build: SmartScreen may warn on first run — **More info → Run anyway**
 - Full source archive is attached to every GitHub release alongside the exe
 
@@ -21,6 +21,7 @@ Grab the latest portable Windows build from [the site](https://hyperpad-7m0bfi.f
 | **Live Pad** | Full controller rendered at 60 fps with every axis, trigger and button; demo pad included |
 | **Test Lab** | Button check, drift scan, trigger travel, input rate, frame pacing, health score, diagnostics and a calibration wizard |
 | **Stick Tuning** | Five curves, deadzones, anti-snap and an aim precision zone, saved per profile |
+| **FEEL LAB** | 100 response-shaping points across response, dynamics, aim, triggers and feedback, with 13 presets and A/B bypass |
 | **Button Remap** | Rebuild the layout, swap sticks, invert Y, four quick presets |
 | **Macros** | Record up to 20 s of buttons/sticks/triggers, zoom and seek the timeline, loop and replay a ghost |
 | **DualSense Effects** | Lightbar modes, player LEDs, mic LED, adaptive trigger effects and a 10-zone trigger painter |

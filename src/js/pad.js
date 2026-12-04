@@ -349,10 +349,12 @@
       stick.move.setAttribute('transform', `translate(${dx.toFixed(2)} ${dy.toFixed(2)})`);
       stick.root.classList.toggle('active', Math.hypot(v.x, v.y) > 0.08);
 
+      const trailLimit = Math.max(2, Math.min(18, (view.meta && view.meta.trail) || 18));
+      while (stick.trail.length > trailLimit) stick.trail.shift();
       const last = stick.trail[stick.trail.length - 1];
       if (!last || Math.hypot(dx - last[0], dy - last[1]) > 0.45) {
         stick.trail.push([dx, dy]);
-        if (stick.trail.length > 18) stick.trail.shift();
+        while (stick.trail.length > trailLimit) stick.trail.shift();
         if (stick.line) {
           stick.line.setAttribute(
             'points',

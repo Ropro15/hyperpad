@@ -371,10 +371,16 @@ async function runSmoke(win) {
     errors.push('render-process-gone ' + JSON.stringify(details));
   });
 
+  let storageSnapshot = null;
+
   try {
     await new Promise((resolve) => setTimeout(resolve, 2200));
 
-    const tabs = ['live', 'lab', 'tuning', 'remap', 'macros', 'dualsense'];
+    // Smoke drives real UI controls, so preserve every local store and put it
+    // back before the app window is closed.
+    storageSnapshot = await win.webContents.executeJavaScript(`JSON.stringify(localStorage)`);
+
+    const tabs = ['live', 'lab', 'tuning', 'remap', 'macros', 'dualsense', 'feel'];
     for (const tab of tabs) {
       await win.webContents.executeJavaScript(
         `(() => { const b = document.querySelector('[data-tab="${tab}"]'); if (b) b.click(); return !!b; })()`
@@ -558,10 +564,12 @@ async function runSmoke(win) {
       `(() => { document.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space', bubbles: true })); return true; })()`
     );
 
+    let feelProbe = null;
     for (const [tab, file] of [
       ['dualsense', 'gallery-dualsense'],
       ['lab', 'gallery-lab'],
-      ['macros', 'gallery-macros']
+      ['macros', 'gallery-macros'],
+      ['feel', 'gallery-feel']
     ]) {
       await win.webContents.executeJavaScript(
         `(() => {
@@ -573,23 +581,61 @@ async function runSmoke(win) {
             const sw = document.querySelector('#lbPresets [data-color="#22d3ee"]');
             if (sw) sw.click();
           }
+          if ('${tab}' === 'feel') {
+            const sel = document.getElementById('feelPreset');
+            if (sel) {
+              sel.value = 'precision';
+              sel.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+            const slider = document.querySelector('#feelGrid input[data-fkey="innerDead"]');
+            if (slider) {
+              slider.value = '0.12';
+              slider.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+          }
           return true;
         })()`
       );
       await new Promise((resolve) => setTimeout(resolve, 800));
       const shot = await win.webContents.capturePage();
       fs.writeFileSync(path.join(outDir, `${file}.png`), shot.toPNG());
+      if (tab === 'feel') feelProbe = await win.webContents.executeJavaScript(`window.__hpProbe()`);
     }
 
     await win.loadFile(path.join(__dirname, 'src', 'splash.html'));
     await new Promise((resolve) => setTimeout(resolve, 1600));
-    const splashShot = await win.webContents.capturePage();
-    fs.writeFileSync(path.join(outDir, 'splash.png'), splashShot.toPNG());
+    let splashShot = null;
+    for (let attempt = 0; attempt < 5 && !splashShot; attempt++) {
+      try {
+        win.show();
+        splashShot = await win.webContents.capturePage();
+      } catch (_) {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+    }
+    if (splashShot) fs.writeFileSync(path.join(outDir, 'splash.png'), splashShot.toPNG());
+    else errors.push('splash capture unavailable');
 
-    console.log('SMOKE_RESULT ' + JSON.stringify({ errors, probe, galleryProbe, hidProbe, lightTest }, null, 2));
+    console.log('SMOKE_RESULT ' + JSON.stringify({ errors, probe, galleryProbe, feelProbe, hidProbe, lightTest }, null, 2));
   } catch (err) {
     console.error('SMOKE_ERROR ' + (err && err.stack ? err.stack : err));
+    process.exitCode = 1;
   } finally {
+    if (storageSnapshot && !win.isDestroyed()) {
+      try {
+        await win.webContents.executeJavaScript(
+          `(() => {
+            const saved = ${JSON.stringify(storageSnapshot)};
+            localStorage.clear();
+            for (const [key, value] of Object.entries(JSON.parse(saved))) localStorage.setItem(key, value);
+            return true;
+          })()`
+        );
+      } catch (_) {
+        /* best effort if the renderer died */
+      }
+    }
+    if (errors.length) process.exitCode = 1;
     app.quit();
   }
 }

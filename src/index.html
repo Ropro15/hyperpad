@@ -106,6 +106,12 @@
             <span class="nav-tag">HID</span>
             <i class="nav-glow"></i>
           </button>
+          <button class="nav-item" data-tab="feel">
+            <svg viewBox="0 0 24 24"><path d="M3 12h3.2l2-6 3.4 12 2.2-6H21"/><circle cx="8.2" cy="6" r="1"/><circle cx="15.8" cy="18" r="1"/></svg>
+            <span id="feelNavLabel"></span>
+            <span class="nav-tag new">NEW</span>
+            <i class="nav-glow"></i>
+          </button>
         </div>
 
         <div class="nav-group">
@@ -693,6 +699,67 @@
             </div>
           </div>
         </section>
+
+        <!-- ============================= FEEL LAB ========================= -->
+        <section class="panel" data-panel="feel">
+          <div class="panel-head">
+            <div>
+              <p class="eyebrow"><i></i>MODULE 07 — RESPONSE SHAPING</p>
+              <h2><span id="feelTitleLead"></span> <span class="grad" id="feelTitleAccent"></span></h2>
+              <p class="sub">One hundred shaping points for HyperPad's live surface and overlay. Every slider changes the response here; titles still read the raw device unless you pair a virtual-gamepad driver.</p>
+            </div>
+            <div class="feel-head-actions">
+              <select id="feelProfile" class="mini-select wide" title="Active profile" aria-label="Active profile"></select>
+              <div class="feel-enable">
+                <span class="label tiny" id="feelEngineLabel">SHAPING</span>
+                <label class="switch"><input type="checkbox" id="feelEnabled" checked aria-label="Enable response shaping" /><i></i></label>
+              </div>
+              <select id="feelPreset" class="mini-select wide" title="Feel preset" aria-label="Feel preset"></select>
+            </div>
+          </div>
+
+          <div class="feel-hero">
+            <div class="feel-score-wrap">
+              <div class="feel-score" title="Points changed from the Balanced baseline"><b id="feelScore">0</b><span>/100 tuned</span></div>
+              <p class="hint" id="feelHint">Balanced · the all-round baseline.</p>
+              <div class="feel-meter"><i id="feelMeter"></i></div>
+            </div>
+            <div class="feel-graph">
+              <div class="feel-graph-head">
+                <span class="label tiny">RESPONSE CURVE</span>
+                <span class="muted tiny">raw → shaped</span>
+              </div>
+              <canvas id="feelCurve" height="150"></canvas>
+            </div>
+            <div class="feel-live">
+              <span class="label tiny">LIVE OUTPUT</span>
+              <div class="feel-dots">
+                <div class="feel-dot-stage"><i class="feel-dot l" id="feelDotL"></i><em>L</em></div>
+                <div class="feel-dot-stage"><i class="feel-dot r" id="feelDotR"></i><em>R</em></div>
+              </div>
+              <p class="feel-live-txt" id="feelLiveTxt">L 0.00 · R 0.00</p>
+            </div>
+          </div>
+
+          <div class="feel-toolbar">
+            <div class="feel-groups" id="feelGroups"></div>
+            <div class="feel-actions">
+              <button class="chip" id="feelRandom">Randomize</button>
+              <button class="chip" id="feelReset">Reset</button>
+              <label class="chip feel-compare"><input type="checkbox" id="feelBypass" /> A/B bypass</label>
+              <button class="chip accent" id="feelSave">Save profile</button>
+            </div>
+          </div>
+
+          <div class="feel-map-wrap">
+            <div class="feel-map" id="feelMap"></div>
+            <p class="footnote">One dot per parameter. Click a dot to jump to it; filled dots are tuned.</p>
+          </div>
+
+          <div class="feel-grid" id="feelGrid"></div>
+
+          <p class="footnote"><span id="feelFootnoteName"></span> runs on the tuned output, before remap, and shapes only HyperPad's surface and overlay. Haptic presses drive rumble when a DualSense is connected; the reactive lightbar runs while this tab is open. Trigger buzz is a preview of the trigger shape on the live pad.</p>
+        </section>
       </main>
     </div>
 
@@ -739,6 +806,7 @@
 
   <script src="js/pad.js"></script>
   <script src="js/hid.js"></script>
+  <script src="js/feel.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

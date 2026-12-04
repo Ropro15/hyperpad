@@ -11,6 +11,7 @@
   const cfg = {
     tuning: HP.defaultTuning(),
     remap: { enabled: false, map: {}, swapSticks: false, invertY: false },
+    feel: null,
     theme: 'neon',
     scale: 1,
     position: 'br',
@@ -131,6 +132,7 @@
   }
 
   let last = 0;
+  const feelState = {};
 
   function frame(now) {
     requestAnimationFrame(frame);
@@ -175,19 +177,38 @@
       right = { x: right.x, y: -right.y };
     }
 
-    drawStick(el.ls, left);
-    drawStick(el.rs, right);
-
     const pressed = [];
     for (let i = 0; i < 18; i++) pressed.push(!!(pad.buttons[i] && pad.buttons[i].pressed));
-    const mapped = remapPressed(pressed);
+    let mapped = remapPressed(pressed);
+    let l2 = pad.buttons[6] ? pad.buttons[6].value : 0;
+    let r2 = pad.buttons[7] ? pad.buttons[7].value : 0;
+
+    if (cfg.feel && cfg.feel.enabled) {
+      const shaped = HP.applyFeel(
+        {
+          sticks: { left, right },
+          buttons: mapped.map((on, i) => ({
+            pressed: on,
+            value: pad.buttons[i] ? pad.buttons[i].value || 0 : 0
+          }))
+        },
+        cfg.feel,
+        feelState,
+        33
+      );
+      left = shaped.sticks.left;
+      right = shaped.sticks.right;
+      mapped = shaped.buttons.map((b) => b.pressed);
+      l2 = shaped.buttons[6] ? shaped.buttons[6].value : 0;
+      r2 = shaped.buttons[7] ? shaped.buttons[7].value : 0;
+    }
+
+    drawStick(el.ls, left);
+    drawStick(el.rs, right);
 
     el.buttons.querySelectorAll('.obtn').forEach((b) => {
       b.classList.toggle('on', !!mapped[Number(b.dataset.ovb)]);
     });
-
-    const l2 = pad.buttons[6] ? pad.buttons[6].value : 0;
-    const r2 = pad.buttons[7] ? pad.buttons[7].value : 0;
     el.l2.style.width = `${Math.round(l2 * 100)}%`;
     el.r2.style.width = `${Math.round(r2 * 100)}%`;
     el.l2v.textContent = `${Math.round(l2 * 100)}%`;

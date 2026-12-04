@@ -46,6 +46,9 @@
   let profiles = { list: [], activeId: null };
   let tuning = HP.defaultTuning();
   let remap = { enabled: false, map: {}, swapSticks: false, invertY: false };
+  let feel = HP.defaultFeel();
+  let feelNorm = Object.assign(HP.normalizeFeel(feel), { __normalized: true });
+  let feelState = {};
   let macros = [];
 
   const state = {
@@ -71,6 +74,8 @@
     capture: null,
     macro: { recording: false, start: 0, frames: [], clip: null, playing: false, playStart: 0, speed: 1, loop: false, playT: 0, drawT: 0, zoom: 1, pan: 0, seek: 0 },
     overlayOn: false,
+    feelBypass: false,
+    feelGroup: 'response',
     overlayScale: 1,
     overlayPos: 'br',
     overlayOpacity: 1,
@@ -82,6 +87,8 @@
     },
     lbTimer: null,
     lbTicks: 0,
+    feelFbAt: 0,
+    feelBuzzTimer: null,
     minimized: false,
     frameTimes: [],
     frames: 0,
@@ -92,13 +99,16 @@
 
   const ui = { tune: {}, ghost: [], virtual: [], tests: new Map() };
 
+  const FEEL_LAB_NAME = 'FEEL LAB';
+
   const TAB_META = {
     live: { idx: '01', name: 'Live Pad' },
     lab: { idx: '02', name: 'Test Lab' },
     tuning: { idx: '03', name: 'Stick Tuning' },
     remap: { idx: '04', name: 'Button Remap' },
     macros: { idx: '05', name: 'Macro Recorder' },
-    dualsense: { idx: '06', name: 'DualSense Effects' }
+    dualsense: { idx: '06', name: 'DualSense Effects' },
+    feel: { idx: '07', name: FEEL_LAB_NAME }
   };
 
   /* ============================================================ */
@@ -111,11 +121,17 @@
       name: name || 'Profile',
       tuning: HP.defaultTuning(),
       remap: { enabled: false, map: {}, swapSticks: false, invertY: false },
+      feel: HP.defaultFeel(),
       created: Date.now()
     };
   }
 
   function normalizeProfile(p) {
+    const hadFeel = !!(p.feel && typeof p.feel === 'object');
+    p.feel = HP.normalizeFeel(p.feel);
+    // Migrate pre-FEEL profiles without silently enabling a new response layer
+    // or haptics; new profiles are created with an explicit feel object.
+    if (!hadFeel) p.feel.enabled = false;
     p.tuning = Object.assign(HP.defaultTuning(), p.tuning || {});
     p.tuning.left = Object.assign(HP.defaultStick(), p.tuning.left || {});
     p.tuning.right = Object.assign(HP.defaultStick(), p.tuning.right || {});
@@ -156,6 +172,11 @@
     const p = activeProfile();
     tuning = p.tuning;
     remap = p.remap;
+    feel = HP.normalizeFeel(p.feel);
+    feelNorm = Object.assign(HP.normalizeFeel(feel), { __normalized: true });
+    feelState = {};
+    syncFeelUI();
+    if (!feelOn()) clearFeelChrome();
   }
 
   function activeProfile() {
@@ -448,11 +469,16 @@
       right = Object.assign({}, right, { y: -right.y });
     }
 
-    return {
+    const base = {
       buttons: remapButtons(raw.buttons),
       sticks: { left, right },
       axes: [left.x, left.y, right.x, right.y]
     };
+
+    if (!feelOn()) return base;
+    const shaped = HP.applyFeel(base, feelNorm, feelState, state.lastFeelDt || 16.7);
+    state.lastFeelDt = 16.7;
+    return Object.assign(base, shaped, { meta: shaped.meta });
   }
 
   /* ============================================================ */
@@ -637,8 +663,8 @@
       LY: view.sticks.left.y,
       RX: view.sticks.right.x,
       RY: view.sticks.right.y,
-      L2: raw.buttons[6] ? raw.buttons[6].value : 0,
-      R2: raw.buttons[7] ? raw.buttons[7].value : 0
+      L2: view.buttons[6] ? view.buttons[6].value : 0,
+      R2: view.buttons[7] ? view.buttons[7].value : 0
     };
 
     $$('#axisGrid .axis').forEach((el) => {
@@ -3060,6 +3086,7 @@
       bridge.setOverlayConfig({
         tuning,
         remap,
+        feel: feelOn() ? feelNorm : null,
         theme: state.theme,
         scale: state.overlayScale,
         position: state.overlayPos,
@@ -3135,6 +3162,8 @@
       { id: 'remap', label: 'Button Remap', hint: 'Studio', run: () => switchTab('remap') },
       { id: 'macros', label: 'Macro Recorder', hint: 'Studio', run: () => switchTab('macros') },
       { id: 'dualsense', label: 'DualSense Effects', hint: 'Studio', run: () => switchTab('dualsense') },
+      { id: 'feel', label: TAB_META.feel.name, hint: 'Studio', run: () => switchTab('feel') },
+      { id: 'feelrandom', label: `Randomize the ${TAB_META.feel.name}`, hint: 'FEEL', run: () => $('#feelRandom').click() },
       { id: 'overlay', label: 'Toggle stream overlay', hint: 'Action', run: () => toggleOverlay() },
       { id: 'demo', label: state.demo ? 'Exit demo pad' : 'Launch demo pad', hint: 'Action', run: () => toggleDemo() },
       { id: 'connect', label: 'Connect a controller over HID', hint: 'Action', run: () => $('#hidConnect').click() },
@@ -3256,6 +3285,7 @@
     }
     if (tab === 'tuning') drawTuning(true);
     if (tab === 'macros') drawTimeline(true);
+    if (tab === 'feel') drawFeel(true);
     if (tab === 'dualsense') {
       drawTriggerPreview();
       drawTriggerLab();
@@ -3723,7 +3753,8 @@
         id: 'p' + Date.now().toString(36),
         name: p.name + ' copy',
         tuning: JSON.parse(JSON.stringify(p.tuning)),
-        remap: JSON.parse(JSON.stringify(p.remap))
+        remap: JSON.parse(JSON.stringify(p.remap)),
+        feel: JSON.parse(JSON.stringify(p.feel || HP.defaultFeel()))
       });
       profiles.list.push(copy);
       profiles.activeId = copy.id;
@@ -3810,10 +3841,16 @@
   }
 
   function syncProfileUI() {
-    $('#profileSelect').innerHTML = profiles.list
+    const options = profiles.list
       .map((p) => `<option value="${p.id}">${escapeHtml(p.name)}</option>`)
       .join('');
+    $('#profileSelect').innerHTML = options;
     $('#profileSelect').value = profiles.activeId;
+    const feelProfile = $('#feelProfile');
+    if (feelProfile) {
+      feelProfile.innerHTML = options;
+      feelProfile.value = profiles.activeId;
+    }
     syncTuneUI();
     buildRemapTable();
   }
@@ -4239,6 +4276,7 @@
 
   function tick(now) {
     const dt = Math.min(120, now - lastFrame);
+    state.lastFeelDt = dt;
     lastFrame = now;
     state.frames++;
     state.rate.fps += (1000 / Math.max(1, dt) - state.rate.fps) * 0.06;
@@ -4260,6 +4298,7 @@
 
     const shown = state.viewMode === 'tuned' ? state.view : state.raw;
     HP.updatePad($('#padHost'), shown);
+    feelFeedback(now);
 
     // Button edges, stats and lab collection
     for (let i = 0; i < 18; i++) {
@@ -4271,6 +4310,7 @@
         if (i < 17) updateTestUI();
         if (state.drift.active === false) updateHealth();
         handleCapture(i);
+        feelPress(i);
       }
       state.prevPressed[i] = pressed;
     }
@@ -4299,6 +4339,7 @@
       updateVirtualOut();
       if (state.tab === 'tuning') drawTuning(false);
       if (state.tab === 'macros') drawTimeline(false);
+      if (state.tab === 'feel') drawFeel(false);
       if (state.tab === 'dualsense') drawTriggerPreview();
     }
 
@@ -4349,6 +4390,446 @@
   /* Boot                                                         */
   /* ============================================================ */
 
+  /* ============================================================ */
+  /* FEEL LAB                                                     */
+  /* ============================================================ */
+
+  function feelValueText(field, value) {
+    if (field.type === 'toggle') return value ? 'ON' : 'OFF';
+    if (field.type === 'select') return String(value).toUpperCase();
+    const v = Number(value);
+    if (field.unit === '%') return `${(v * 100).toFixed(v < 0.1 ? 1 : 0)}%`;
+    if (field.unit === '×') return `${v.toFixed(2)}×`;
+    if (field.unit === 'Hz') return `${Math.round(v)} Hz`;
+    if (field.unit === 's') return `${v.toFixed(2)} s`;
+    if (field.unit === ' pts') return `${Math.round(v)} pts`;
+    return v.toFixed(field.step < 0.01 ? 3 : 2);
+  }
+
+  const FEEL_BY_KEY = new Map(HP.FEEL_FIELDS.map((f) => [f.key, f]));
+  function feelField(key) {
+    return FEEL_BY_KEY.get(key);
+  }
+
+  function feelOn() {
+    return !!(feel.enabled && !state.feelBypass);
+  }
+
+  function syncFeelLabels() {
+    const nav = $('#feelNavLabel');
+    if (nav) nav.textContent = FEEL_LAB_NAME;
+    const lead = $('#feelTitleLead');
+    const accent = $('#feelTitleAccent');
+    if (lead && accent) {
+      const parts = FEEL_LAB_NAME.split(' ');
+      lead.textContent = parts.shift() || FEEL_LAB_NAME;
+      accent.textContent = parts.join(' ');
+      accent.hidden = !accent.textContent;
+    }
+    const footnote = $('#feelFootnoteName');
+    if (footnote) footnote.textContent = FEEL_LAB_NAME;
+  }
+
+  function buildFeelUI() {
+    const grid = $('#feelGrid');
+    if (!grid) return;
+
+    const preset = $('#feelPreset');
+    preset.innerHTML = HP.feelPresetList()
+      .map((p) => `<option value="${p.id}">${escapeHtml(p.name)}</option>`)
+      .join('') + '<option value="custom">Custom</option>';
+
+    const groups = $('#feelGroups');
+    groups.innerHTML = HP.FEEL_GROUPS.map((g) => {
+      const count = HP.FEEL_FIELDS.filter((f) => f.group === g.id).length;
+      return `<button class="feel-group" data-feelgroup="${g.id}" title="${escapeHtml(g.hint)}">${g.name}<small>${count}</small></button>`;
+    }).join('');
+
+    const map = $('#feelMap');
+    map.innerHTML = HP.FEEL_FIELDS.map(
+      (f) => `<i role="button" tabindex="0" data-key="${f.key}" data-group="${f.group}" aria-label="${escapeHtml(f.n + '. ' + f.label)}" title="${escapeHtml(f.n + '. ' + f.label)}"></i>`
+    ).join('');
+
+    grid.innerHTML = HP.FEEL_FIELDS.map((f) => {
+      let control = '';
+      const label = escapeHtml(f.label);
+      if (f.type === 'toggle') {
+        control = `<label class="switch feel-switch" title="${label}"><input type="checkbox" aria-label="${label}" data-fkey="${f.key}" ${feel[f.key] ? 'checked' : ''} /><i></i></label>`;
+      } else if (f.type === 'select') {
+        control = `<select class="mini-select feel-select" aria-label="${label}" data-fkey="${f.key}">${f.options
+          .map((o) => `<option value="${o}" ${feel[f.key] === o ? 'selected' : ''}>${o}</option>`)
+          .join('')}</select>`;
+      } else {
+        control = `<input type="range" aria-label="${label}" data-fkey="${f.key}" min="${f.min}" max="${f.max}" step="${f.step}" value="${feel[f.key]}" />`;
+      }
+      const groupHint = (HP.FEEL_GROUPS.find((g) => g.id === f.group) || {}).hint || '';
+      return `<div class="feel-row" data-key="${f.key}" data-group="${f.group}" title="${escapeHtml(f.label)} — ${escapeHtml(groupHint)}" ${f.group === state.feelGroup ? '' : 'hidden'}>
+        <div class="feel-row-top">
+          <span class="feel-num">${String(f.n).padStart(2, '0')}</span>
+          <span class="feel-label">${escapeHtml(f.label)}</span>
+          <b class="feel-value" data-fval="${f.key}">${feelValueText(f, feel[f.key])}</b>
+        </div>
+        <div class="feel-control">${control}</div>
+      </div>`;
+    }).join('');
+
+    syncFeelUI();
+  }
+
+  function syncFeelUI() {
+    const grid = $('#feelGrid');
+    if (!grid) return;
+    const active = HP.feelActive(feel);
+
+    if ($('#feelEnabled')) $('#feelEnabled').checked = !!feel.enabled;
+    if ($('#feelBypass')) $('#feelBypass').checked = !!state.feelBypass;
+    if ($('#feelPreset')) $('#feelPreset').value = feel.preset || 'custom';
+    if ($('#feelProfile')) $('#feelProfile').value = profiles.activeId;
+    if ($('#feelScore')) $('#feelScore').textContent = String(active);
+    if ($('#feelMeter')) $('#feelMeter').style.width = `${active}%`;
+
+    const preset = HP.FEEL_PRESETS[feel.preset];
+    if ($('#feelHint')) {
+      $('#feelHint').textContent = preset
+        ? `${preset.name} · ${preset.hint}`
+        : `Custom · ${active} of 100 points shaped.`;
+    }
+
+    $$('#feelGroups .feel-group').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.feelgroup === state.feelGroup);
+    });
+
+    $$('#feelGrid .feel-row').forEach((row) => {
+      const f = feelField(row.dataset.key);
+      if (!f) return;
+      row.hidden = f.group !== state.feelGroup;
+      if (row.hidden) return;
+      const values = row.querySelectorAll('[data-fkey]');
+      values.forEach((input) => {
+        if (f.type === 'toggle') input.checked = !!feel[f.key];
+        else input.value = feel[f.key];
+        if (f.type === 'range') input.setAttribute('aria-valuetext', feelValueText(f, feel[f.key]));
+      });
+      const val = row.querySelector('[data-fval]');
+      if (val) val.textContent = feelValueText(f, feel[f.key]);
+      const tuned =
+        f.type === 'range'
+          ? Math.abs(Number(feel[f.key]) - f.def) > 0.0001
+          : feel[f.key] !== f.def;
+      row.classList.toggle('tuned', tuned);
+    });
+
+    $$('#feelMap i').forEach((dot) => {
+      const f = feelField(dot.dataset.key);
+      if (!f) return;
+      const tuned =
+        f.type === 'range'
+          ? Math.abs(Number(feel[f.key]) - f.def) > 0.0001
+          : feel[f.key] !== f.def;
+      dot.classList.toggle('on', tuned);
+      dot.classList.toggle('sel', f.group === state.feelGroup);
+    });
+  }
+
+  function commitFeel(force) {
+    if (activeProfile()) activeProfile().feel = JSON.parse(JSON.stringify(feel));
+    feelNorm = Object.assign(HP.normalizeFeel(feel), { __normalized: true });
+    feelState = {};
+    if (force || feel.autoProfile) saveProfiles();
+    pushOverlayConfig();
+    syncFeelUI();
+    drawFeel(true);
+    if (!feelOn()) clearFeelChrome();
+  }
+
+  function applyFeelPreset(id) {
+    if (!HP.FEEL_PRESETS[id]) return;
+    feel = HP.feelPreset(id);
+    feel.enabled = true;
+    commitFeel(true);
+    const p = HP.FEEL_PRESETS[id];
+    toast(`${TAB_META.feel.name} preset: ${p.name}`);
+  }
+
+  function randomizeFeel() {
+    for (const f of HP.FEEL_FIELDS) {
+      if (f.key === 'master') continue;
+      if (f.type === 'toggle') feel[f.key] = Math.random() < 0.5;
+      else if (f.type === 'select') feel[f.key] = f.options[Math.floor(Math.random() * f.options.length)];
+      else {
+        const raw = f.min + Math.random() * (f.max - f.min);
+        feel[f.key] = Math.round(raw / f.step) * f.step;
+      }
+    }
+    feel.master = 0.85 + Math.random() * 0.45;
+    feel.preset = 'custom';
+    feel.enabled = true;
+    commitFeel(true);
+    toast('100 points randomized. A/B bypass to compare.');
+  }
+
+  function drawFeel() {
+    const c = $('#feelCurve');
+    if (!c) return;
+    const rect = c.getBoundingClientRect();
+    if (rect.width < 20) return;
+    const dpr = window.devicePixelRatio || 1;
+    if (c.width !== Math.round(rect.width * dpr)) {
+      c.width = Math.round(rect.width * dpr);
+      c.height = Math.round(150 * dpr);
+    }
+    const ctx = c.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const w = rect.width;
+    const h = 150;
+    ctx.clearRect(0, 0, w, h);
+    const pad = 18;
+    const plotW = w - pad * 2;
+    const plotH = h - pad * 2;
+
+    ctx.strokeStyle = 'rgba(148,163,184,0.14)';
+    ctx.lineWidth = 1;
+    for (let i = 0; i <= 4; i++) {
+      const x = pad + (plotW * i) / 4;
+      const y = pad + (plotH * i) / 4;
+      ctx.beginPath();
+      ctx.moveTo(x, pad);
+      ctx.lineTo(x, h - pad);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(pad, y);
+      ctx.lineTo(w - pad, y);
+      ctx.stroke();
+    }
+
+    ctx.setLineDash([3, 5]);
+    ctx.strokeStyle = 'rgba(148,163,184,0.28)';
+    ctx.beginPath();
+    ctx.moveTo(pad, h - pad);
+    ctx.lineTo(w - pad, pad);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#22d3ee';
+    const accent2 = getComputedStyle(document.documentElement).getPropertyValue('--accent-2').trim() || '#a78bfa';
+    const curveFeel = feelNorm || (feelNorm = Object.assign(HP.normalizeFeel(feel), { __normalized: true }));
+    const bypassed = !feelOn();
+    const pts = [];
+    for (let i = 0; i <= 100; i++) {
+      const n = i / 100;
+      const y = bypassed ? n : HP.feelCurveFrom(curveFeel, n);
+      pts.push([pad + n * plotW, h - pad - y * plotH]);
+    }
+
+    const grad = ctx.createLinearGradient(0, pad, 0, h - pad);
+    grad.addColorStop(0, accent + '55');
+    grad.addColorStop(1, accent + '00');
+    ctx.beginPath();
+    ctx.moveTo(pad, h - pad);
+    pts.forEach((p) => ctx.lineTo(p[0], p[1]));
+    ctx.lineTo(w - pad, h - pad);
+    ctx.closePath();
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    ctx.beginPath();
+    pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+
+    const left = state.view.sticks.left;
+    const right = state.view.sticks.right;
+    const dot = (stick, color, label) => {
+      const raw = clamp(Number(stick.rawMag) || 0, 0, 1);
+      const out = clamp(Number(stick.mag) || 0, 0, 1);
+      const x = pad + raw * plotW;
+      const y = h - pad - out * plotH;
+      ctx.beginPath();
+      ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.fillStyle = 'rgba(8,12,22,0.75)';
+      ctx.font = '700 9px ui-monospace, monospace';
+      ctx.fillText(label, x + 7, y - 6);
+    };
+    dot(left, accent2, 'L');
+    dot(right, '#f472b6', 'R');
+
+    if ($('#feelLiveTxt')) {
+      const l = Math.hypot(left.x, left.y);
+      const r = Math.hypot(right.x, right.y);
+      $('#feelLiveTxt').textContent = `L ${l.toFixed(2)} · R ${r.toFixed(2)}`;
+    }
+    const place = (el, stick) => {
+      if (!el) return;
+      el.style.transform = `translate(${clamp(stick.x, -1, 1) * 18}px, ${clamp(stick.y, -1, 1) * 18}px)`;
+    };
+    place($('#feelDotL'), left);
+    place($('#feelDotR'), right);
+  }
+
+  function clearFeelChrome() {
+    const host = $('#padHost');
+    if (host) {
+      host.classList.remove('feel-active', 'feel-buzz');
+      host.style.removeProperty('--feel-glow');
+      host.style.removeProperty('--feel-buzz-speed');
+    }
+    $$('#macroGhost .gchip').forEach((el) => el.style.removeProperty('opacity'));
+  }
+
+  let feelLastHaptic = 0;
+  function feelPress(i) {
+    if (!feelOn()) return;
+    if (i === 6 || i === 7) {
+      const host = $('#padHost');
+      if (host && feel.trigHaptic && feel.trigBuzz > 0) {
+        host.classList.add('feel-buzz');
+        clearTimeout(state.feelBuzzTimer);
+        state.feelBuzzTimer = setTimeout(() => host.classList.remove('feel-buzz'), 140);
+      }
+    }
+    if (!feel.hapticPress || !HP.hid.info().connected) return;
+    const now = performance.now();
+    if (now - feelLastHaptic < 90) return;
+    feelLastHaptic = now;
+    const mix = clamp(feel.rumbleFreq, 0, 1);
+    const gain = clamp(feel.rumbleGain, 0, 1);
+    const strong = gain * (1 - mix * 0.75);
+    const weak = gain * (0.25 + mix * 0.75);
+    HP.hid.rumble(strong, weak, 45).catch(() => {});
+  }
+
+  function feelFeedback(now) {
+    if (!feelOn()) return;
+    if (now - (state.feelFbAt || 0) < 110) return;
+    state.feelFbAt = now;
+    const meta = state.view.meta || HP.feelMetaDefaults();
+    const host = $('#padHost');
+    if (host) {
+      host.classList.add('feel-active');
+      host.style.setProperty('--feel-glow', String(meta.pressGlow));
+      host.style.setProperty('--feel-buzz-speed', `${(1 / Math.max(1, meta.trigBuzzFreq)).toFixed(3)}s`);
+    }
+    $$('#macroGhost .gchip').forEach((el) => {
+      el.style.opacity = el.classList.contains('on') ? '1' : String(meta.ghostOpacity);
+    });
+
+    if (!HP.hid.info().connected || !meta.lightReactive || state.lbTimer || state.tab !== 'feel') return;
+    const l = state.view.sticks.left;
+    const r = state.view.sticks.right;
+    const energy = Math.min(1, Math.hypot(l.x, l.y) * 0.7 + Math.hypot(r.x, r.y) * 0.7);
+    const hue = (Math.atan2(l.y, l.x) / (Math.PI * 2) + 1 + energy * 0.25) % 1;
+    const rgb = hslToRgb(hue, 0.9, 0.52);
+    const pulse = 1 - meta.lightPulse * 0.45 + Math.sin(now / 210) * meta.lightPulse * 0.45;
+    const brightness = clamp(meta.lightGain * pulse * (0.45 + energy * 0.55), 0, 3);
+    HP.hid.setLight(rgb, Math.round(brightness)).catch(() => {});
+  }
+
+  function wireFeel() {
+    const grid = $('#feelGrid');
+    if (!grid) return;
+
+    const onInput = (e) => {
+      const input = e.target.closest('[data-fkey]');
+      if (!input) return;
+      const f = feelField(input.dataset.fkey);
+      if (!f) return;
+      let value;
+      if (f.type === 'toggle') value = !!input.checked;
+      else if (f.type === 'select') value = input.value;
+      else value = Number(input.value);
+      feel[f.key] = value;
+      feel.preset = 'custom';
+      feel.enabled = true;
+      const row = input.closest('.feel-row');
+      if (row) {
+        const val = row.querySelector('[data-fval]');
+        if (val) val.textContent = feelValueText(f, value);
+      }
+      commitFeel();
+    };
+    grid.addEventListener('input', onInput);
+    grid.addEventListener('change', onInput);
+
+    $('#feelGroups').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-feelgroup]');
+      if (!btn) return;
+      state.feelGroup = btn.dataset.feelgroup;
+      syncFeelUI();
+      drawFeel(true);
+    });
+
+    $('#feelMap').addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const dot = e.target.closest('[data-key]');
+      if (!dot) return;
+      e.preventDefault();
+      dot.click();
+    });
+
+    $('#feelMap').addEventListener('click', (e) => {
+      const dot = e.target.closest('[data-key]');
+      if (!dot) return;
+      const f = feelField(dot.dataset.key);
+      if (!f) return;
+      state.feelGroup = f.group;
+      syncFeelUI();
+      const row = $(`#feelGrid .feel-row[data-key="${f.key}"]`);
+      if (row) {
+        row.classList.add('flash');
+        row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        setTimeout(() => row.classList.remove('flash'), 900);
+      }
+    });
+
+    $('#feelPreset').addEventListener('change', (e) => {
+      if (e.target.value === 'custom') {
+        feel.preset = 'custom';
+        commitFeel(true);
+        return;
+      }
+      applyFeelPreset(e.target.value);
+    });
+
+    $('#feelProfile').addEventListener('change', (e) => {
+      const select = $('#profileSelect');
+      if (!select) return;
+      select.value = e.target.value;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+
+    $('#feelEnabled').addEventListener('change', (e) => {
+      feel.enabled = e.target.checked;
+      commitFeel(true);
+    });
+
+    $('#feelBypass').addEventListener('change', (e) => {
+      state.feelBypass = e.target.checked;
+      feelState = {};
+      pushOverlayConfig();
+      drawFeel(true);
+      if (state.feelBypass) clearFeelChrome();
+      else feelFeedback(performance.now());
+      toast(state.feelBypass ? 'A/B bypass: every FEEL effect is off.' : `${TAB_META.feel.name} back in circuit.`);
+    });
+
+    $('#feelRandom').addEventListener('click', randomizeFeel);
+    $('#feelReset').addEventListener('click', () => {
+      feel = HP.defaultFeel();
+      feel.preset = 'balanced';
+      feel.enabled = true;
+      commitFeel(true);
+      toast(`${TAB_META.feel.name} reset to the Balanced baseline.`);
+    });
+    $('#feelSave').addEventListener('click', () => {
+      if (activeProfile()) activeProfile().feel = JSON.parse(JSON.stringify(feel));
+      saveProfiles();
+      toast(`${TAB_META.feel.name} saved to “${activeProfile().name}”.`);
+    });
+  }
+
   function boot() {
     const bootStep = (pct, label) => {
       try {
@@ -4359,6 +4840,7 @@
     };
 
     bootStep(8, 'Starting HyperPad');
+    syncFeelLabels();
     loadStore();
     bootStep(24, 'Restoring profiles');
     loadMacros();
@@ -4380,6 +4862,8 @@
     wirePadHover();
     wireLab();
     wireTuning();
+    buildFeelUI();
+    wireFeel();
     wireRemap();
     wireMacros();
     wireHid();
@@ -4499,6 +4983,17 @@
       macroFrames: state.macro.clip ? state.macro.clip.frames.length : 0,
       macroSeek: Number((state.macro.seek || 0).toFixed(3)),
       lbTicks: state.lbTicks,
+      feelFields: HP.FEEL_FIELDS.length,
+      feelTuned: HP.feelActive(feel),
+      feelPreset: feel.preset,
+      feelRows: $$('.feel-row').length,
+      feelMapDots: $$('#feelMap i').length,
+      feelCurve: !!$('#feelCurve'),
+      feelEnabled: feel.enabled,
+      feelBypass: state.feelBypass,
+      feelInnerDead: feel.innerDead,
+      feelProfile: $('#feelProfile') ? $('#feelProfile').value : null,
+      feelProfileOptions: $('#feelProfile') ? $('#feelProfile').options.length : 0,
       hidWrites: HP.hid.writes || 0,
       bootSteps: typeof bridge.bootStep === 'function',
       profiles: profiles.list.length,
