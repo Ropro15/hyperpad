@@ -6,7 +6,7 @@ on:
       tag:
         description: 'Existing release tag to attach assets to'
         required: true
-        default: 'v1.5.0'
+        default: 'v1.5.1'
       source_url:
         description: 'Optional source zip URL to overlay before building'
         required: false
@@ -26,9 +26,9 @@ jobs:
         if: ${{ inputs.source_url != '' }}
         shell: pwsh
         run: |
-          Invoke-WebRequest -Uri "${{ inputs.source_url }}" -OutFile "$env:RUNNER_TEMP\\hyperpad-source.zip"
-          Expand-Archive -Path "$env:RUNNER_TEMP\\hyperpad-source.zip" -DestinationPath "$env:RUNNER_TEMP\\hyperpad-source" -Force
-          Get-ChildItem "$env:RUNNER_TEMP\\hyperpad-source" -Force | ForEach-Object {
+          Invoke-WebRequest -Uri "${{ inputs.source_url }}" -OutFile "$env:RUNNER_TEMP\hyperpad-source.zip"
+          Expand-Archive -Path "$env:RUNNER_TEMP\hyperpad-source.zip" -DestinationPath "$env:RUNNER_TEMP\hyperpad-source" -Force
+          Get-ChildItem "$env:RUNNER_TEMP\hyperpad-source" -Force | ForEach-Object {
             Copy-Item $_.FullName -Destination $env:GITHUB_WORKSPACE -Recurse -Force
           }
 
@@ -65,4 +65,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          gh release upload "${{ inputs.tag }}" "dist/HyperPad-$version.exe" "dist/HyperPad-$version-source.zip" "dist/SHA256SUMS.txt" --clobber --repo "${{ github.repository }}"
+          gh release upload "${{ inputs.tag }}" "dist/HyperPad-$version.exe" "dist/HyperPad-$version-source.zip" "dist/SHA256SUMES.txt" --clobber --repo "${{ github.repository }}"
