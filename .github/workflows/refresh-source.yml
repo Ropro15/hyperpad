@@ -28,12 +28,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download v1.4.0 -p HyperPad-1.4.0.exe -O HyperPad-1.4.0.exe --clobber
-          $exeHash = (Get-FileHash "HyperPad-1.4.0.exe" -Algorithm SHA256).Hash.ToLower()
-          $zipHash = (Get-FileHash "dist/HyperPad-1.4.0-source.zip" -Algorithm SHA256).Hash.ToLower()
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          gh release download "v$version" -p "HyperPad-$version.exe" -O "HyperPad-$version.exe" --clobber
+          $exeHash = (Get-FileHash "HyperPad-$version.exe" -Algorithm SHA256).Hash.ToLower()
+          $zipHash = (Get-FileHash "dist/HyperPad-$version-source.zip" -Algorithm SHA256).Hash.ToLower()
           @(
-            "$exeHash  HyperPad-1.4.0.exe",
-            "$zipHash  HyperPad-1.4.0-source.zip"
+            "$exeHash  HyperPad-$version.exe",
+            "$zipHash  HyperPad-$version-source.zip"
           ) | Set-Content -Path "dist/SHA256SUMS.txt" -Encoding ascii
 
       - name: Upload refreshed assets
@@ -41,4 +42,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release upload v1.4.0 "dist/HyperPad-1.4.0-source.zip" "dist/SHA256SUMS.txt" --clobber --repo "${{ github.repository }}"
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          gh release upload "v$version" "dist/HyperPad-$version-source.zip" "dist/SHA256SUMS.txt" --clobber --repo "${{ github.repository }}"
