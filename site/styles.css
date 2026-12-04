@@ -742,7 +742,7 @@ h2 {
 }
 .frame-dots { display: inline-flex; gap: 3px; }
 .frame-dots i { width: 3px; height: 3px; border-radius: 50%; background: rgba(255, 255, 255, 0.14); }
-.shot-stage { position: relative; aspect-ratio: 1460 / 920; background: #05070e; }
+.shot-stage { position: relative; aspect-ratio: 1825 / 1020; background: #05070e; }
 .shot {
   position: absolute;
   inset: 0;

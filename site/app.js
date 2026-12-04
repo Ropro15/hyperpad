@@ -102,6 +102,10 @@
     macros: {
       title: 'MACRO RECORDER',
       caption: 'Record buttons, sticks and triggers on one timeline. Zoom, seek, loop and replay the ghost at 0.5× to 2×.'
+    },
+    feel: {
+      title: 'FEEL LAB',
+      caption: 'One hundred response-shaping points across response, dynamics, aim, triggers and feedback — with 13 presets and an A/B bypass.'
     }
   };
 

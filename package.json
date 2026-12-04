@@ -1,7 +1,7 @@
 {
   "name": "hyperpad",
   "productName": "HyperPad",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "HyperPad - a controller studio for PS5, PS4, Xbox and more",
   "main": "main.js",
   "author": "HyperPad",

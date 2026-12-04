@@ -56,6 +56,7 @@
     theme: 'neon',
     viewMode: 'tuned',
     demo: false,
+    appVersion: '',
     pad: null,
     padKey: '',
     type: 'xbox',
@@ -1254,7 +1255,7 @@
     const pad = state.pad;
     const hid = HP.hid.info();
     const lines = [
-      'HyperPad 1.4.0 — controller report',
+      `HyperPad${state.appVersion ? ` ${state.appVersion}` : ''} — controller report`,
       `Device: ${pad ? HP.typeLabel(state.type, pad) : 'none'}`,
       `HID: ${hid.connected ? hid.name : 'not connected'}`,
       `Score: ${items.some((i) => i.status !== 'idle' && i.status !== 'na') ? `${score}/100` : 'no data'}`,
@@ -3425,8 +3426,11 @@
     bridge.appInfo().then((info) => {
       if (info && info.electron) $('#footElectron').textContent = `Electron ${info.electron}`;
       if (info && info.version) {
+        state.appVersion = info.version;
         const ver = $('#sbVer');
         if (ver) ver.textContent = `v${info.version}`;
+        const foot = $('#footVersion');
+        if (foot) foot.textContent = `v${info.version}`;
       }
     });
   }

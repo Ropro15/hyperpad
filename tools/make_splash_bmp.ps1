@@ -5,6 +5,9 @@
 
 Add-Type -AssemblyName System.Drawing
 
+$root = Split-Path $PSScriptRoot -Parent
+$version = (Get-Content (Join-Path $root 'package.json') -Raw | ConvertFrom-Json).version
+
 $W = 560
 $H = 350
 
@@ -77,7 +80,7 @@ $fSub = Font 'Consolas' 9 'Regular'
 $g.DrawString('C O N T R O L L E R   S T U D I O', $fSub, (Brush 90 100 120), 99, 70)
 
 $fVer = Font 'Consolas' 8 'Regular'
-$g.DrawString('v1.4.0', $fVer, (Brush 90 100 120), 468, 44)
+$g.DrawString('v' + $version, $fVer, (Brush 90 100 120), 468, 44)
 
 # controller silhouette
 $shape = New-Object System.Drawing.Drawing2D.GraphicsPath
