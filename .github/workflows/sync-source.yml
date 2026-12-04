@@ -2,6 +2,11 @@ name: Sync source
 
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: Release version to sync (for example 1.5.1)
+        required: false
+        type: string
   push:
     branches: [main]
     paths:
@@ -21,21 +26,26 @@ jobs:
 
       - name: Download source archive
         shell: pwsh
+        env:
+          VERSION: ${{ inputs.version }}
         run: |
-          New-Item -ItemType Directory -Path "$env:RUNNER_TEMP\\src" -Force | Out-Null
-          Invoke-WebRequest -Uri "https://hyperpad-7m0bfi.freebuff.site/assets/HyperPad-1.5.0-source.zip?v=4" -OutFile "$env:RUNNER_TEMP\\source.zip"
-          Expand-Archive -Path "$env:RUNNER_TEMP\\source.zip" -DestinationPath "$env:RUNNER_TEMP\\src" -Force
+          $version = $env:VERSION
+          if (-not $version) { $version = (Get-Content package.json -Raw | ConvertFrom-Json).version }
+          New-Item -ItemType Directory -Path "$env:RUNNER_TEMP\src" -Force | Out-Null
+          Invoke-WebRequest -Uri "https://hyperpad-7m0bfi.freebuff.site/assets/HyperPad-$version-source.zip?v=5" -OutFile "$env:RUNNER_TEMP\source.zip"
+          Expand-Archive -Path "$env:RUNNER_TEMP\source.zip" -DestinationPath "$env:RUNNER_TEMP\src" -Force
 
       - name: Copy source into the repository
         shell: pwsh
         run: |
-          Get-ChildItem "$env:RUNNER_TEMP\\src" -Force | ForEach-Object {
+          Get-ChildItem "$env:RUNNER_TEMP\src" -Force | ForEach-Object {
             Copy-Item $_.FullName -Destination $env:GITHUB_WORKSPACE -Recurse -Force
           }
 
       - name: Commit and push
         shell: pwsh
         run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
@@ -43,5 +53,5 @@ jobs:
             Write-Output "No changes to sync"
             exit 0
           }
-          git commit -m "Sync the full HyperPad 1.5.0 source"
+          git commit -m "Sync the full HyperPad $version source"
           git push origin HEAD:main
