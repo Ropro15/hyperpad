@@ -30,7 +30,7 @@ jobs:
         run: |
           gh release download v1.4.0 -p SHA256SUMS.txt -O SHA256SUMS.txt --clobber
           $zipHash = (Get-FileHash "dist/HyperPad-1.4.0-source.zip" -Algorithm SHA256).Hash.ToLower()
-          $lines = Get-Content SHA256SUMS.txt | Where-Object { $_ -notmatch 'HyperPad-1\.4\.0-source\.zip' }
+          $lines = @(Get-Content SHA256SUMS.txt | Where-Object { $_ -notmatch 'HyperPad-1\.4\.0-source\.zip' })
           $lines += "$zipHash  HyperPad-1.4.0-source.zip"
           $lines | Set-Content -Path "dist/SHA256SUMS.txt" -Encoding ascii
 
