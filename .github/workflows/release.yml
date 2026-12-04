@@ -1,0 +1,44 @@
+name: Release build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/release.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  portable:
+    name: Portable Windows build
+    runs-on: windows-latest
+    steps:
+      - name: Fetch source archive
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path app -Force | Out-Null
+          Invoke-WebRequest -Uri "https://hyperpad-7m0bfi.freebuff.site/assets/HyperPad-1.4.0-source.zip" -OutFile HyperPad-1.4.0-source.zip
+          Expand-Archive -Path HyperPad-1.4.0-source.zip -DestinationPath app -Force
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        working-directory: app
+        shell: pwsh
+        run: npm ci
+
+      - name: Build portable exe
+        working-directory: app
+        shell: pwsh
+        run: npm run dist
+
+      - name: Attach assets to release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload v1.4.0 "app/dist/HyperPad-1.4.0.exe" "HyperPad-1.4.0-source.zip" --clobber --repo "${{ github.repository }}"
