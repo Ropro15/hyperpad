@@ -1,0 +1,634 @@
+'use strict';
+
+const { app, BrowserWindow, ipcMain, session, Menu, screen } = require('electron');
+const path = require('node:path');
+const fs = require('node:fs');
+
+const SMOKE = process.argv.includes('--smoke');
+const BOOT_DEBUG = process.argv.includes('--boot-debug');
+const BOOT_T0 = Date.now();
+
+function bootLog(message) {
+  if (BOOT_DEBUG) console.log(`[boot +${((Date.now() - BOOT_T0) / 1000).toFixed(2)}s] ${message}`);
+}
+
+let mainWindow = null;
+let overlayWindow = null;
+let overlayConfig = null;
+
+let splashWindow = null;
+let splashShownAt = 0;
+let splashReady = false;
+let mainReady = false;
+let bootDone = false;
+let lastBootStep = null;
+let revealTimer = null;
+let bootFailsafe = null;
+
+app.setAppUserModelId('com.hyperpad.studio');
+
+/* ------------------------------------------------------------------ */
+/* WebHID wiring                                                       */
+/* ------------------------------------------------------------------ */
+
+function configureHID() {
+  const ses = session.defaultSession;
+
+  // HyperPad only ever asks for HID access, and only to light up a pad.
+  ses.setPermissionCheckHandler((_wc, permission) => permission === 'hid');
+  ses.setDevicePermissionHandler((details) => details.deviceType === 'hid');
+
+  ses.on('select-hid-device', (event, details, callback) => {
+    event.preventDefault();
+    const list = details.deviceList || [];
+    const sony = list.find((d) => d.vendorId === 0x054c);
+    callback(sony ? sony.deviceId : (list[0] ? list[0].deviceId : ''));
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Windows                                                             */
+/* ------------------------------------------------------------------ */
+
+function createMainWindow() {
+  const win = new BrowserWindow({
+    width: 1460,
+    height: 920,
+    minWidth: 1180,
+    minHeight: 740,
+    frame: false,
+    show: false,
+    backgroundColor: '#05060c',
+    title: 'HyperPad',
+    icon: path.join(__dirname, 'build', 'icon.png'),
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+      backgroundThrottling: false
+    }
+  });
+
+  win.loadFile(path.join(__dirname, 'src', 'index.html'));
+
+  win.once('ready-to-show', () => {
+    mainReady = true;
+    bootLog('main ready-to-show');
+    if (SMOKE) {
+      win.maximize();
+      win.show();
+      return;
+    }
+    if (bootDone && splashReady) maybeReveal(180);
+  });
+
+  win.on('maximize', () => win.webContents.send('window:maximized', true));
+  win.on('unmaximize', () => win.webContents.send('window:maximized', false));
+  win.on('minimize', () => win.webContents.send('window:minimized', true));
+  win.on('restore', () => win.webContents.send('window:minimized', false));
+  win.on('show', () => win.webContents.send('window:minimized', false));
+
+  win.webContents.on('console-message', (_event, level, message, line, sourceId) => {
+    if (level >= 2) {
+      console.error(`[renderer] ${message} (${sourceId}:${line})`);
+    }
+  });
+
+  win.on('closed', () => {
+    mainWindow = null;
+    if (splashWindow && !splashWindow.isDestroyed()) splashWindow.close();
+    if (overlayWindow && !overlayWindow.isDestroyed()) overlayWindow.close();
+  });
+
+  return win;
+}
+
+function createSplash() {
+  splashWindow = new BrowserWindow({
+    width: 820,
+    height: 560,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    movable: false,
+    maximizable: false,
+    minimizable: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    hasShadow: false,
+    show: false,
+    center: true,
+    backgroundColor: '#00000000',
+    title: 'HyperPad',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload-splash.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false
+    }
+  });
+
+  splashWindow.loadFile(path.join(__dirname, 'src', 'splash.html'));
+
+  splashWindow.webContents.on('did-finish-load', () => {
+    bootLog('splash did-finish-load');
+    if (lastBootStep && splashWindow && !splashWindow.isDestroyed()) {
+      splashWindow.webContents.send('boot:step', lastBootStep);
+    }
+  });
+
+  splashWindow.once('ready-to-show', () => {
+    if (!splashWindow || splashWindow.isDestroyed()) return;
+    splashShownAt = Date.now();
+    bootLog('splash shown');
+    splashWindow.show();
+    splashWindow.focus();
+  });
+
+  splashWindow.on('closed', () => {
+    splashWindow = null;
+  });
+}
+
+function maybeReveal(delay) {
+  if (!mainWindow || mainWindow.isDestroyed() || !mainReady) return;
+  if (!SMOKE && (!bootDone || !splashReady)) return;
+
+  const since = splashShownAt ? Date.now() - splashShownAt : 1200;
+  const minimum = Math.max(0, 900 - since);
+  const wait = Math.max(delay == null ? 320 : delay, minimum);
+  bootLog(`maybeReveal ready=${mainReady} boot=${bootDone} splash=${splashReady} wait=${wait}`);
+
+  clearTimeout(revealTimer);
+  revealTimer = setTimeout(() => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+
+    const splash = splashWindow;
+    if (splash && !splash.isDestroyed()) {
+      try {
+        splash.webContents.send('boot:fadeout');
+      } catch (_) {
+        /* splash already gone */
+      }
+      setTimeout(() => {
+        if (splash && !splash.isDestroyed()) splash.close();
+      }, 230);
+    }
+    splashWindow = null;
+    clearTimeout(bootFailsafe);
+
+    bootLog('revealing main window');
+    mainWindow.show();
+    mainWindow.focus();
+  }, wait);
+}
+
+function overlayBounds(scale, position) {
+  const area = screen.getPrimaryDisplay().workArea;
+  const width = Math.round(600 * scale);
+  const height = Math.round(196 * scale);
+  const margin = 28;
+  const pos = position || 'br';
+  let x = area.x + area.width - width - margin;
+  let y = area.y + area.height - height - margin;
+  if (pos === 'bl' || pos === 'tl') x = area.x + margin;
+  if (pos === 'tr' || pos === 'tl') y = area.y + margin;
+  return { x, y, width, height };
+}
+
+function createOverlay() {
+  if (overlayWindow && !overlayWindow.isDestroyed()) {
+    overlayWindow.showInactive();
+    return overlayWindow;
+  }
+
+  const scale = overlayConfig && overlayConfig.scale ? overlayConfig.scale : 1;
+  const bounds = overlayBounds(scale, overlayConfig && overlayConfig.position);
+
+  overlayWindow = new BrowserWindow({
+    ...bounds,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    movable: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    hasShadow: false,
+    focusable: false,
+    show: false,
+    backgroundColor: '#00000000',
+    title: 'HyperPad Input Overlay',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+      backgroundThrottling: false
+    }
+  });
+
+  overlayWindow.setIgnoreMouseEvents(true, { forward: true });
+  overlayWindow.setAlwaysOnTop(true, 'screen-saver');
+  overlayWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  overlayWindow.loadFile(path.join(__dirname, 'src', 'overlay.html'));
+
+  overlayWindow.once('ready-to-show', () => {
+    overlayWindow.showInactive();
+    pushOverlayConfig();
+  });
+
+  overlayWindow.on('closed', () => {
+    overlayWindow = null;
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('overlay:state', false);
+    }
+  });
+
+  return overlayWindow;
+}
+
+function pushOverlayConfig() {
+  if (overlayWindow && !overlayWindow.isDestroyed()) {
+    overlayWindow.webContents.send('overlay:config', overlayConfig);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* IPC                                                                 */
+/* ------------------------------------------------------------------ */
+
+function registerIPC() {
+  // Main-process ticker drives the lightbar animation. It always sends while
+  // a loop is active because Chromium throttles rAF/timers in hidden or
+  // occluded renderers, not just in minimised windows. The renderer ignores
+  // ticks it does not need.
+  let lightTicker = null;
+
+  ipcMain.on('boot:step', (_event, step) => {
+    bootLog(`step ${step && step.pct} ${step && step.label ? '- ' + step.label : ''}`);
+    lastBootStep = step;
+    if (splashWindow && !splashWindow.isDestroyed()) {
+      splashWindow.webContents.send('boot:step', step);
+    }
+  });
+
+  ipcMain.on('splash:ready', () => {
+    bootLog('splash ready');
+    splashReady = true;
+    maybeReveal(240);
+  });
+
+  ipcMain.on('boot:done', () => {
+    bootLog('boot done');
+    bootDone = true;
+    maybeReveal(260);
+  });
+
+  ipcMain.on('splash:skip', () => {
+    bootDone = true;
+    splashReady = true;
+    splashShownAt = Date.now() - 4000;
+    maybeReveal(0);
+  });
+
+  ipcMain.handle('window:minimize', () => {
+    if (mainWindow) mainWindow.minimize();
+  });
+
+  ipcMain.handle('window:toggleMaximize', () => {
+    if (!mainWindow) return false;
+    if (mainWindow.isMaximized()) mainWindow.unmaximize();
+    else mainWindow.maximize();
+    return mainWindow.isMaximized();
+  });
+
+  ipcMain.handle('window:close', () => {
+    if (mainWindow) mainWindow.close();
+  });
+
+  ipcMain.handle('light:setTicker', (_event, on) => {
+    if (lightTicker) {
+      clearInterval(lightTicker);
+      lightTicker = null;
+    }
+    if (on && mainWindow && !mainWindow.isDestroyed()) {
+      lightTicker = setInterval(() => {
+        if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isDestroyed()) return;
+        mainWindow.webContents.send('light:tick');
+      }, 40);
+    }
+    return !!lightTicker;
+  });
+
+  ipcMain.handle('app:info', () => ({
+    version: app.getVersion(),
+    electron: process.versions.electron,
+    chrome: process.versions.chrome,
+    platform: process.platform
+  }));
+
+  ipcMain.handle('overlay:setConfig', (_event, config) => {
+    overlayConfig = config;
+    pushOverlayConfig();
+    if (overlayWindow && !overlayWindow.isDestroyed() && config && config.scale) {
+      overlayWindow.setBounds(overlayBounds(config.scale, config.position));
+    }
+    return true;
+  });
+
+  ipcMain.handle('overlay:toggle', () => {
+    if (overlayWindow && !overlayWindow.isDestroyed()) {
+      overlayWindow.close();
+      return false;
+    }
+    createOverlay();
+    return true;
+  });
+
+  ipcMain.handle('overlay:resize', (_event, scale) => {
+    if (overlayWindow && !overlayWindow.isDestroyed()) {
+      overlayWindow.setBounds(overlayBounds(scale));
+    }
+    return true;
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Smoke test (used during development to verify the UI renders)       */
+/* ------------------------------------------------------------------ */
+
+async function runSmoke(win) {
+  const outDir = path.join(__dirname, 'smoke');
+  fs.mkdirSync(outDir, { recursive: true });
+
+  const errors = [];
+
+  win.webContents.on('console-message', (_event, level, message, line, sourceId) => {
+    if (level >= 2) errors.push(`${message} (${sourceId}:${line})`);
+  });
+  win.webContents.on('render-process-gone', (_event, details) => {
+    errors.push('render-process-gone ' + JSON.stringify(details));
+  });
+
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 2200));
+
+    const tabs = ['live', 'lab', 'tuning', 'remap', 'macros', 'dualsense'];
+    for (const tab of tabs) {
+      await win.webContents.executeJavaScript(
+        `(() => { const b = document.querySelector('[data-tab="${tab}"]'); if (b) b.click(); return !!b; })()`
+      );
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      const image = await win.webContents.capturePage();
+      fs.writeFileSync(path.join(outDir, `${tab}.png`), image.toPNG());
+    }
+
+    // New 1.3.0 cards live below the fold: capture them scrolled into view.
+    await win.webContents.executeJavaScript(
+      `(() => { const b = document.querySelector('[data-tab="lab"]'); if (b) b.click(); const c = document.getElementById('content'); if (c) c.scrollTop = c.scrollHeight; return true; })()`
+    );
+    await new Promise((resolve) => setTimeout(resolve, 650));
+    const labBottom = await win.webContents.capturePage();
+    fs.writeFileSync(path.join(outDir, 'lab-bottom.png'), labBottom.toPNG());
+
+    await win.webContents.executeJavaScript(
+      `(() => { const b = document.querySelector('[data-tab="dualsense"]'); if (b) b.click(); const c = document.getElementById('content'); if (c) c.scrollTop = c.scrollHeight; return true; })()`
+    );
+    await new Promise((resolve) => setTimeout(resolve, 650));
+    const trigLabShot = await win.webContents.capturePage();
+    fs.writeFileSync(path.join(outDir, 'triglab.png'), trigLabShot.toPNG());
+
+    // Command palette overlay.
+    await win.webContents.executeJavaScript(
+      `(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true })); return true; })()`
+    );
+    await new Promise((resolve) => setTimeout(resolve, 520));
+    const paletteImage = await win.webContents.capturePage();
+    fs.writeFileSync(path.join(outDir, 'palette.png'), paletteImage.toPNG());
+    await win.webContents.executeJavaScript(
+      `(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return true; })()`
+    );
+    await new Promise((resolve) => setTimeout(resolve, 260));
+
+    // Capture the live surface with the real pad, then again with the demo pad.
+    await win.webContents.executeJavaScript(
+      `(() => { const b = document.querySelector('[data-tab="live"]'); if (b) b.click(); return true; })()`
+    );
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    const realImage = await win.webContents.capturePage();
+    fs.writeFileSync(path.join(outDir, 'live-real.png'), realImage.toPNG());
+
+    await win.webContents.executeJavaScript(`(() => { const b = document.getElementById('demoBtn'); if (b) b.click(); return true; })()`);
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    await win.webContents.executeJavaScript(
+      `(() => { document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', bubbles: true })); return true; })()`
+    );
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const demoImage = await win.webContents.capturePage();
+    fs.writeFileSync(path.join(outDir, 'live-demo.png'), demoImage.toPNG());
+    await win.webContents.executeJavaScript(
+      `(() => { document.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space', bubbles: true })); return true; })()`
+    );
+
+    // Open the HID link and exercise each output report family.
+    const hidProbe = await win.webContents.executeJavaScript(
+      `(async () => {
+        const steps = [];
+        const run = async (name, fn) => {
+          try { await fn(); steps.push({ step: name, ok: true }); }
+          catch (err) { steps.push({ step: name, ok: false, error: String((err && err.message) || err) }); }
+        };
+        if (!window.HP || !HP.hid || !HP.hid.supported) return { supported: false, steps };
+        let info = null;
+        try {
+          info = await HP.hid.connect();
+        } catch (err) {
+          return { supported: true, error: String((err && err.name ? err.name + ': ' : '') + (err && err.message ? err.message : err)), steps };
+        }
+        await run('lightbar', () => HP.hid.setLight([34, 211, 238], 2));
+        await run('playerLeds', () => HP.hid.setPlayerLeds(31));
+        await run('triggerFeedback', () => HP.hid.setTrigger('right', 'feedback', { start: 3, strength: 4 }));
+        await run('triggerOff', () => HP.hid.setTrigger('right', 'off'));
+        await run('disconnect', () => HP.hid.disconnect());
+        return { supported: true, info, steps };
+      })()`,
+      true
+    );
+
+    // Verify the transparent input overlay renders.
+    createOverlay();
+    await new Promise((resolve) => setTimeout(resolve, 1400));
+    if (overlayWindow && !overlayWindow.isDestroyed()) {
+      const overlayImage = await overlayWindow.webContents.capturePage();
+      fs.writeFileSync(path.join(outDir, 'overlay.png'), overlayImage.toPNG());
+      overlayWindow.close();
+    }
+
+    // Macro timeline 2.0: record a short clip, zoom, then seek on the canvas.
+    await win.webContents.executeJavaScript(
+      `(() => {
+        document.querySelector('[data-tab="macros"]').click();
+        document.getElementById('macroRec').click();
+        document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', bubbles: true }));
+        return true;
+      })()`
+    );
+    await new Promise((resolve) => setTimeout(resolve, 750));
+    await win.webContents.executeJavaScript(
+      `(() => {
+        document.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space', bubbles: true }));
+        document.getElementById('macroStop').click();
+        document.getElementById('macroZoomIn').click();
+        document.getElementById('macroZoomIn').click();
+        const c = document.getElementById('macroTimeline');
+        const r = c.getBoundingClientRect();
+        c.dispatchEvent(new MouseEvent('click', { clientX: r.left + r.width * 0.42, clientY: r.top + r.height / 2, bubbles: true }));
+        return true;
+      })()`
+    );
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    const macroShot = await win.webContents.capturePage();
+    fs.writeFileSync(path.join(outDir, 'macro-clip.png'), macroShot.toPNG());
+
+    const probe = await win.webContents.executeJavaScript(
+      `(window.__hpProbe ? window.__hpProbe() : { error: 'no probe' })`
+    );
+
+    // Minimised lightbar animation must keep ticking AND writing to HID.
+    const lightBefore = await win.webContents.executeJavaScript(
+      `(async () => {
+        if (window.HP && HP.hid && HP.hid.supported) {
+          try { await HP.hid.connect(); } catch (_) { /* optional */ }
+        }
+        window.__hpLightTest(true, 'rainbow');
+        await new Promise((r) => setTimeout(r, 420));
+        return { ticks: window.__hpProbe().lbTicks, writes: (window.HP && HP.hid.writes) || 0 };
+      })()`,
+      true
+    );
+    win.minimize();
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    const lightDuring = await win.webContents.executeJavaScript(
+      `({ ticks: window.__hpProbe().lbTicks, writes: (window.HP && HP.hid.writes) || 0 })`
+    );
+    win.restore();
+    win.show();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    const lightAfter = await win.webContents.executeJavaScript(
+      `(async () => {
+        window.__hpLightTest(false);
+        const out = { ticks: window.__hpProbe().lbTicks, writes: (window.HP && HP.hid.writes) || 0 };
+        try { await HP.hid.disconnect(); } catch (_) {}
+        return out;
+      })()`
+    );
+    const lightTest = { before: lightBefore, during: lightDuring, after: lightAfter };
+
+    // Marketing gallery: neon theme, top of page, live demo pad.
+    await win.webContents.executeJavaScript(
+      `(() => {
+        document.documentElement.dataset.theme = 'neon';
+        document.querySelectorAll('#themeSwitch .sw').forEach((b) => b.classList.toggle('active', b.dataset.theme === 'neon'));
+        const c = document.getElementById('content');
+        if (c) c.scrollTop = 0;
+        const live = document.querySelector('[data-tab="live"]');
+        if (live) live.click();
+        if (!window.__hpProbe().demo) {
+          const demo = document.getElementById('demoBtn');
+          if (demo) demo.click();
+        }
+        return true;
+      })()`
+    );
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    await win.webContents.executeJavaScript(
+      `(() => {
+        if (window.__hpProbe().demo) document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', bubbles: true }));
+        const c = document.getElementById('content');
+        if (c) c.scrollTop = 0;
+        return true;
+      })()`
+    );
+    await new Promise((resolve) => setTimeout(resolve, 650));
+    const galleryLive = await win.webContents.capturePage();
+    fs.writeFileSync(path.join(outDir, 'gallery-live.png'), galleryLive.toPNG());
+    const galleryProbe = await win.webContents.executeJavaScript(`window.__hpProbe()`);
+    await win.webContents.executeJavaScript(
+      `(() => { document.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space', bubbles: true })); return true; })()`
+    );
+
+    for (const [tab, file] of [
+      ['dualsense', 'gallery-dualsense'],
+      ['lab', 'gallery-lab'],
+      ['macros', 'gallery-macros']
+    ]) {
+      await win.webContents.executeJavaScript(
+        `(() => {
+          const b = document.querySelector('[data-tab="${tab}"]');
+          if (b) b.click();
+          const c = document.getElementById('content');
+          if (c) c.scrollTop = 0;
+          if ('${tab}' === 'dualsense') {
+            const sw = document.querySelector('#lbPresets [data-color="#22d3ee"]');
+            if (sw) sw.click();
+          }
+          return true;
+        })()`
+      );
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      const shot = await win.webContents.capturePage();
+      fs.writeFileSync(path.join(outDir, `${file}.png`), shot.toPNG());
+    }
+
+    await win.loadFile(path.join(__dirname, 'src', 'splash.html'));
+    await new Promise((resolve) => setTimeout(resolve, 1600));
+    const splashShot = await win.webContents.capturePage();
+    fs.writeFileSync(path.join(outDir, 'splash.png'), splashShot.toPNG());
+
+    console.log('SMOKE_RESULT ' + JSON.stringify({ errors, probe, galleryProbe, hidProbe, lightTest }, null, 2));
+  } catch (err) {
+    console.error('SMOKE_ERROR ' + (err && err.stack ? err.stack : err));
+  } finally {
+    app.quit();
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Boot                                                                */
+/* ------------------------------------------------------------------ */
+
+app.whenReady().then(() => {
+  Menu.setApplicationMenu(null);
+  configureHID();
+  registerIPC();
+
+  bootLog('app ready');
+  if (!SMOKE) createSplash();
+  mainWindow = createMainWindow();
+
+  if (BOOT_DEBUG) setTimeout(() => app.quit(), 12000);
+
+  if (!SMOKE) {
+    bootFailsafe = setTimeout(() => {
+      bootDone = true;
+      splashReady = true;
+      splashShownAt = Date.now() - 4000;
+      maybeReveal(0);
+    }, 5000);
+  }
+
+  if (SMOKE) {
+    mainWindow.webContents.once('did-finish-load', () => runSmoke(mainWindow));
+  }
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) {
+      mainWindow = createMainWindow();
+    }
+  });
+});
+
+app.on('window-all-closed', () => {
+  app.quit();
+});

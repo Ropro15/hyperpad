@@ -1,0 +1,744 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="neon">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'" />
+  <title>HyperPad — Controller Studio</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="aurora" aria-hidden="true">
+    <span class="blob b1"></span>
+    <span class="blob b2"></span>
+    <span class="blob b3"></span>
+    <span class="blob b4"></span>
+    <span class="beam"></span>
+    <span class="grid"></span>
+  </div>
+
+  <div class="app">
+    <header class="titlebar">
+      <div class="brand">
+        <div class="logo">
+          <svg viewBox="0 0 32 32" aria-hidden="true">
+            <path d="M16 7c4.2 0 6.6.7 8.4 2.3 2.2 2 4 6.1 4.7 10.5.5 3.4-1.4 5.9-4 5.9-2.2 0-3.4-2-4.4-4-.9-1.8-1.8-2.9-4.7-2.9s-3.8 1.1-4.7 2.9c-1 2-2.2 4-4.4 4-2.6 0-4.5-2.5-4-5.9C3.6 15.4 5.4 11.3 7.6 9.3 9.4 7.7 11.8 7 16 7Z" />
+            <circle cx="10.6" cy="14.6" r="2.1" class="lg" />
+            <circle cx="21.4" cy="17.2" r="2.1" class="lg" />
+            <circle cx="21.4" cy="12.2" r="1.15" class="lm" />
+            <circle cx="24.1" cy="14.8" r="1.15" class="lm" />
+            <circle cx="18.7" cy="14.8" r="1.15" class="lm" />
+            <circle cx="21.4" cy="17.5" r="1.15" class="lm" />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>HYPER<span>PAD</span></h1>
+          <p>CONTROLLER STUDIO</p>
+        </div>
+      </div>
+
+      <div class="titlebar-mid">
+        <div class="crumb">
+          <span class="crumb-idx" id="crumbIdx">01</span>
+          <span id="crumbName">Live Pad</span>
+        </div>
+        <div class="device-chip" id="deviceChip">
+          <span class="dot"></span>
+          <span id="deviceChipText">NO CONTROLLER</span>
+        </div>
+        <button class="cmd-btn" id="cmdBtn" title="Command palette (Ctrl+K)">
+          <kbd>Ctrl K</kbd>
+          <span>Commands</span>
+        </button>
+        <div class="themes" id="themeSwitch" title="Theme">
+          <button data-theme="neon" class="sw sw-neon active" title="Neon"></button>
+          <button data-theme="vapor" class="sw sw-vapor" title="Vapor"></button>
+          <button data-theme="toxic" class="sw sw-toxic" title="Toxic"></button>
+          <button data-theme="ember" class="sw sw-ember" title="Ember"></button>
+          <button data-theme="ice" class="sw sw-ice" title="Ice"></button>
+        </div>
+      </div>
+
+      <div class="win-controls">
+        <button class="win-btn" id="minBtn" title="Minimize">
+          <svg viewBox="0 0 12 12"><path d="M2 6h8" /></svg>
+        </button>
+        <button class="win-btn" id="maxBtn" title="Maximize">
+          <svg viewBox="0 0 12 12"><rect x="2.4" y="2.4" width="7.2" height="7.2" rx="1.2" /></svg>
+        </button>
+        <button class="win-btn danger" id="closeBtn" title="Close">
+          <svg viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6" /></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="shell">
+      <nav class="sidebar">
+        <div class="nav-group">
+          <span class="nav-label">STUDIO</span>
+          <button class="nav-item active" data-tab="live">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M10 8.5l6 3.5-6 3.5z"/></svg>
+            <span>Live Pad</span>
+            <i class="nav-glow"></i>
+          </button>
+          <button class="nav-item" data-tab="lab">
+            <svg viewBox="0 0 24 24"><path d="M9 3h6M10 3v5l-5.5 9.5A2.4 2.4 0 0 0 6.6 21h10.8a2.4 2.4 0 0 0 2.1-3.5L14 8V3"/><path d="M7.5 14.5h9"/></svg>
+            <span>Test Lab</span>
+            <i class="nav-glow"></i>
+          </button>
+          <button class="nav-item" data-tab="tuning">
+            <svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg>
+            <span>Stick Tuning</span>
+            <i class="nav-glow"></i>
+          </button>
+          <button class="nav-item" data-tab="remap">
+            <svg viewBox="0 0 24 24"><path d="M4 8h13l-3-3M20 16H7l3 3"/></svg>
+            <span>Remap</span>
+            <i class="nav-glow"></i>
+          </button>
+          <button class="nav-item" data-tab="macros">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3" class="fill"/></svg>
+            <span>Macros</span>
+            <i class="nav-glow"></i>
+          </button>
+          <button class="nav-item" data-tab="dualsense">
+            <svg viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0-3.6 10.8c.6.4.9 1 .9 1.7V17h5.4v-1.5c0-.7.3-1.3.9-1.7A6 6 0 0 0 12 3Z"/><path d="M10 20h4M10.5 22h3"/></svg>
+            <span>PS5 Lighting</span>
+            <span class="nav-tag">HID</span>
+            <i class="nav-glow"></i>
+          </button>
+        </div>
+
+        <div class="nav-group">
+          <span class="nav-label">OVERLAY</span>
+          <button class="nav-item slim" id="overlayBtn">
+            <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M9 21h6"/></svg>
+            <span>Input display</span>
+            <span class="nav-state" id="overlayState">OFF</span>
+          </button>
+        </div>
+
+        <div class="sidebar-foot">
+          <div class="foot-card">
+            <b>Tip</b>
+            <p>Any pad works. Gamepad API speaks PS5, PS4, Xbox, Switch Pro, 8BitDo and more.</p>
+          </div>
+          <div class="foot-meta">
+            <span>v1.4.0</span>
+            <span id="footElectron">Electron</span>
+          </div>
+        </div>
+      </nav>
+
+      <main class="content" id="content">
+
+        <!-- ============================ LIVE ============================ -->
+        <section class="panel active" data-panel="live">
+          <div class="panel-head">
+            <div>
+              <p class="eyebrow"><i></i>MODULE 01 — PLAYGROUND</p>
+              <h2>Live <span class="grad">Playground</span></h2>
+              <p class="sub">Every axis, trigger and button — rendered the instant your pad reports it.</p>
+            </div>
+            <div class="seg" id="viewMode">
+              <button data-mode="tuned" class="active">Tuned</button>
+              <button data-mode="raw">Raw</button>
+            </div>
+          </div>
+
+          <div class="live-grid">
+            <div class="card stage">
+              <div class="card-head">
+                <span class="label">INPUT SURFACE</span>
+                <span class="pill live" id="livePill"><i></i>LIVE</span>
+              </div>
+              <div class="stage-hud" aria-hidden="true"><span>LIVE FEED</span><span>AXIS · HID</span></div>
+              <div class="pad-host" id="padHost"></div>
+              <div class="stage-foot">
+                <button class="btn subtle" id="demoBtn">Try demo pad</button>
+                <span class="hint" id="demoHint">Click buttons on the pad to test it</span>
+                <div class="spacer"></div>
+                <span class="label tiny">OVERLAY</span>
+                <select id="overlaySize" class="mini-select">
+                  <option value="0.8">S</option>
+                  <option value="1" selected>M</option>
+                  <option value="1.25">L</option>
+                </select>
+                <button class="btn subtle" id="overlayToggle">Show</button>
+              </div>
+            </div>
+
+            <aside class="side-stack">
+              <div class="card">
+                <div class="card-head">
+                  <span class="label">DEVICE</span>
+                  <span class="pill" id="devicePill">OFFLINE</span>
+                </div>
+                <div class="kv"><span>Name</span><b id="tDevice">No controller</b></div>
+                <div class="kv"><span>Type</span><b id="tType">—</b></div>
+                <div class="kv"><span>Mapping</span><b id="tMapping">—</b></div>
+                <div class="kv"><span>Axes / Buttons</span><b id="tAxes">—</b></div>
+                <div class="kv"><span>Input rate</span><b id="tRate">—</b></div>
+              </div>
+
+              <div class="card">
+                <div class="card-head">
+                  <span class="label">SESSION</span>
+                  <button class="link" id="resetStats">reset</button>
+                </div>
+                <div class="stat-grid">
+                  <div class="stat"><b id="statPresses">0</b><span>presses</span></div>
+                  <div class="stat"><b id="statApm">0</b><span>peak APM</span></div>
+                  <div class="stat"><b id="statTravel">0</b><span>stick travel</span></div>
+                </div>
+                <canvas id="activityCanvas" height="88"></canvas>
+                <div class="canvas-cap"><span>input activity</span><span>last 8s</span></div>
+              </div>
+
+              <div class="card">
+                <div class="card-head">
+                  <span class="label">STREAM OVERLAY</span>
+                  <span class="pill" id="overlayPill">OFF</span>
+                </div>
+                <div class="kv"><span>Corner</span>
+                  <select id="overlayPos" class="mini-select">
+                    <option value="br">Bottom right</option>
+                    <option value="bl">Bottom left</option>
+                    <option value="tr">Top right</option>
+                    <option value="tl">Top left</option>
+                  </select>
+                </div>
+                <div class="slider-row"><span>Opacity</span><input type="range" id="overlayOpacity" min="0.3" max="1" step="0.05" value="1" /><b id="overlayOpacityVal">100%</b></div>
+                <p class="footnote">Click-through and always on top — sized and placed for your stream.</p>
+              </div>
+            </aside>
+          </div>
+
+          <div class="row-2">
+            <div class="card">
+              <div class="card-head">
+                <span class="label">ANALOG CHANNELS</span>
+                <span class="muted" id="tunedBadge">tuned output</span>
+              </div>
+              <div class="axis-grid" id="axisGrid"></div>
+            </div>
+            <div class="card">
+              <div class="card-head">
+                <span class="label">BUTTON MATRIX</span>
+                <span class="muted" id="pressedCount">0 / 17</span>
+              </div>
+              <div class="button-grid" id="buttonList"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================ LAB ============================ -->
+        <section class="panel" data-panel="lab">
+          <div class="panel-head">
+            <div>
+              <p class="eyebrow"><i></i>MODULE 02 — DIAGNOSTICS</p>
+              <h2>Test <span class="grad">Lab</span></h2>
+              <p class="sub">Find dead buttons, drift, weak triggers and jitter before a match does.</p>
+            </div>
+            <button class="btn subtle" id="resetLab">Reset all tests</button>
+          </div>
+
+          <div class="lab-grid">
+            <div class="card col-7">
+              <div class="card-head">
+                <span class="label">BUTTON CHECK</span>
+                <span class="muted" id="testPercent">0% verified</span>
+              </div>
+              <div class="test-grid" id="testGrid"></div>
+              <div class="bar"><i id="testProgress"></i></div>
+            </div>
+
+            <div class="card col-5 health-card">
+              <div class="card-head"><span class="label">HEALTH SCORE</span></div>
+              <div class="health-ring">
+                <svg viewBox="0 0 120 120">
+                  <circle class="track" cx="60" cy="60" r="52" />
+                  <circle class="value" id="healthArc" cx="60" cy="60" r="52" />
+                </svg>
+                <div class="health-num"><b id="healthScore">--</b><span>/100</span></div>
+              </div>
+              <p class="health-note" id="healthNote">Run the button check and drift scan to score this pad.</p>
+            </div>
+
+            <div class="card col-7">
+              <div class="card-head">
+                <span class="label">STICK DRIFT SCAN</span>
+                <button class="btn small" id="driftBtn">Start 6s scan</button>
+              </div>
+              <canvas id="driftCanvas" height="220"></canvas>
+              <div class="drift-row">
+                <div><b id="driftMax">—</b><span>max drift</span></div>
+                <div><b id="driftAvg">—</b><span>avg drift</span></div>
+                <div class="verdict idle" id="driftVerdict">idle</div>
+              </div>
+            </div>
+
+            <div class="card col-5">
+              <div class="card-head"><span class="label">TRIGGER RANGE</span></div>
+              <div class="trig-row">
+                <span class="trig-name">L2</span>
+                <div class="trig-track"><i id="trigLBar"></i></div>
+                <b id="trigLVal">0%</b>
+              </div>
+              <div class="trig-row">
+                <span class="trig-name">R2</span>
+                <div class="trig-track"><i id="trigRBar"></i></div>
+                <b id="trigRVal">0%</b>
+              </div>
+              <p class="footnote" id="triggerVerdict">Squeeze both triggers fully to measure true travel.</p>
+
+              <div class="divider"></div>
+              <div class="card-head"><span class="label">RUMBLE</span></div>
+              <div class="slider-row"><span>Strong</span><input type="range" id="rumbleStrong" min="0" max="1" step="0.01" value="0.8" /><b id="rumbleStrongVal">80%</b></div>
+              <div class="slider-row"><span>Weak</span><input type="range" id="rumbleWeak" min="0" max="1" step="0.01" value="0.5" /><b id="rumbleWeakVal">50%</b></div>
+              <div class="slider-row"><span>Length</span><input type="range" id="rumbleDur" min="100" max="3000" step="100" value="600" /><b id="rumbleDurVal">600ms</b></div>
+              <div class="row">
+                <button class="btn primary small" id="rumbleTest">Pulse</button>
+                <button class="btn subtle small" id="rumblePattern">Stutter</button>
+                <span class="muted tiny" id="rumbleStatus">actuator unknown</span>
+              </div>
+              <div class="row haptic-presets">
+                <button class="btn subtle small" id="rumbleHeart">Heartbeat</button>
+                <button class="btn subtle small" id="rumbleRamp">Ramp</button>
+                <button class="btn subtle small" id="rumbleTriple">Triple</button>
+              </div>
+            </div>
+
+            <div class="card col-12">
+              <div class="card-head">
+                <span class="label">INPUT RATE &amp; JITTER</span>
+                <span class="muted" id="rateSummary">no samples</span>
+              </div>
+              <canvas id="rateCanvas" height="150"></canvas>
+              <div class="rate-row">
+                <div><b id="rateAvg">—</b><span>updates / sec</span></div>
+                <div><b id="rateJitter">—</b><span>jitter (ms)</span></div>
+                <div><b id="rateFrames">—</b><span>render FPS</span></div>
+                <p class="footnote">Move a stick to feed the sampler. Values reflect what the browser exposes to apps.</p>
+              </div>
+            </div>
+
+            <div class="card col-12">
+              <div class="card-head">
+                <span class="label">FRAME PACING</span>
+                <span class="muted" id="frameSummary">warming up</span>
+              </div>
+              <canvas id="frameCanvas" height="120"></canvas>
+              <div class="rate-row">
+                <div><b id="frameAvg">—</b><span>avg frame</span></div>
+                <div><b id="frameP99">—</b><span>1% low</span></div>
+                <div><b id="frameBudget">—</b><span>% of 60 fps</span></div>
+                <p class="footnote">Measured from HyperPad's own render loop. 16.7 ms is the 60 fps budget.</p>
+              </div>
+            </div>
+
+            <div class="card col-12">
+              <div class="card-head">
+                <span class="label">INPUT MONITOR 2.0</span>
+                <div class="row tight">
+                  <div class="seg" id="monitorWindow">
+                    <button data-window="3">3s</button>
+                    <button data-window="6" class="active">6s</button>
+                    <button data-window="12">12s</button>
+                  </div>
+                  <button class="btn subtle small" id="monitorFreeze">Freeze</button>
+                </div>
+              </div>
+              <canvas id="monitorCanvas" height="190"></canvas>
+              <div class="monitor-legend">
+                <span><i class="ml-lx"></i>LX</span>
+                <span><i class="ml-ly"></i>LY</span>
+                <span><i class="ml-rx"></i>RX</span>
+                <span><i class="ml-ry"></i>RY</span>
+                <span><i class="ml-trig"></i>L2 / R2</span>
+                <span class="spacer"></span>
+                <b id="monitorReadout">L 0.00 · R 0.00 · T 0%</b>
+              </div>
+            </div>
+
+            <div class="card col-7">
+              <div class="card-head">
+                <span class="label">CALIBRATION WIZARD</span>
+                <span class="muted" id="calStepLabel">idle</span>
+              </div>
+              <div class="cal-steps" id="calSteps"></div>
+              <div class="bar cal-bar"><i id="calBar"></i></div>
+              <div class="row">
+                <button class="btn primary small" id="calStart">Start wizard</button>
+                <button class="btn subtle small" id="calApply" disabled>Apply deadzone</button>
+                <span class="muted tiny" id="calResult">Measure your pad, then apply the recommendation.</span>
+              </div>
+            </div>
+
+            <div class="card col-5 diag-card">
+              <div class="card-head">
+                <span class="label">DIAGNOSTICS</span>
+                <span class="pill" id="diagPill">IDLE</span>
+              </div>
+              <div class="diag-list" id="diagList"></div>
+              <div class="row">
+                <button class="btn primary small" id="diagRun">Run checks</button>
+                <button class="btn subtle small" id="diagCopy">Copy report</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- =========================== TUNING =========================== -->
+        <section class="panel" data-panel="tuning">
+          <div class="panel-head">
+            <div>
+              <p class="eyebrow"><i></i>MODULE 03 — RESPONSE</p>
+              <h2>Stick <span class="grad">Tuning</span></h2>
+              <p class="sub">Kill drift, sharpen micro-aim and shape the response curve you actually feel.</p>
+            </div>
+            <div class="profile-bar">
+              <select id="profileSelect" class="mini-select wide"></select>
+              <button class="btn small" id="profileNew">New</button>
+              <button class="btn small" id="profileRename">Rename</button>
+              <button class="btn small" id="profileDup">Duplicate</button>
+              <button class="btn small danger" id="profileDel">Delete</button>
+              <button class="btn small" id="profileExport">Export</button>
+              <button class="btn small" id="profileImportBtn">Import</button>
+              <input type="file" id="profileImport" accept=".json,application/json" hidden />
+            </div>
+          </div>
+
+          <div class="preset-row">
+            <span class="label tiny">CURVE PRESETS</span>
+            <button class="chip" data-preset="linear">Linear</button>
+            <button class="chip" data-preset="classic">Classic</button>
+            <button class="chip" data-preset="precision">Precision</button>
+            <button class="chip" data-preset="fast">Fast</button>
+            <button class="chip" data-preset="dynamic">Dynamic</button>
+            <span class="spacer"></span>
+            <label class="switch-row inline"><span>Apply tuning</span><span class="switch"><input type="checkbox" id="tuningEnabled" checked /><i></i></span></label>
+          </div>
+
+          <div class="preset-row aim-row">
+            <span class="label tiny">AIM PRECISION ZONE</span>
+            <button class="chip" data-aimzone="off">Off</button>
+            <button class="chip" data-aimzone="flick">Flick</button>
+            <button class="chip" data-aimzone="balanced">Balanced</button>
+            <button class="chip" data-aimzone="micro">Micro</button>
+            <span class="hint">A damped centre zone: small corrections move less, full deflection stays fast.</span>
+          </div>
+
+          <div class="tune-grid" id="tuneGrid"></div>
+
+          <p class="footnote">Tuning drives the live surface, the input overlay and HyperPad's virtual pad. Titles keep reading the raw device unless you pair a separate virtual-gamepad driver.</p>
+        </section>
+
+        <!-- ============================ REMAP =========================== -->
+        <section class="panel" data-panel="remap">
+          <div class="panel-head">
+            <div>
+              <p class="eyebrow"><i></i>MODULE 04 — LAYOUT</p>
+              <h2>Button <span class="grad">Remap</span></h2>
+              <p class="sub">Rebuild the layout: swap face buttons, remap paddles, mirror triggers.</p>
+            </div>
+            <label class="switch-row inline"><span>Remapping</span><span class="switch"><input type="checkbox" id="remapEnable" /><i></i></span></label>
+          </div>
+
+          <div class="remap-grid">
+            <div class="card">
+              <div class="card-head">
+                <span class="label">REMAP TABLE</span>
+                <div class="row tight">
+                  <button class="btn small" id="remapClear">Clear</button>
+                  <button class="btn small" id="remapListen">Listen</button>
+                </div>
+              </div>
+              <p class="hint" id="remapHint">Press Listen, then hit a button on your pad. Pick a target to complete the swap.</p>
+              <div class="remap-table" id="remapTable"></div>
+            </div>
+
+            <div class="side-stack">
+              <div class="card">
+                <div class="card-head"><span class="label">VIRTUAL OUTPUT</span><span class="pill live"><i></i>SHAPED</span></div>
+                <div class="virtual-out" id="virtualOut"></div>
+                <div class="divider"></div>
+                <label class="switch-row"><span>Swap sticks</span><span class="switch"><input type="checkbox" id="remapSwap" /><i></i></span></label>
+                <label class="switch-row"><span>Invert Y axes</span><span class="switch"><input type="checkbox" id="remapInvY" /><i></i></span></label>
+              </div>
+
+              <div class="card">
+                <div class="card-head"><span class="label">QUICK PRESETS</span></div>
+                <div class="preset-col" id="remapPresets">
+                  <button data-remap="default">Default layout</button>
+                  <button data-remap="swapab">Swap A / B</button>
+                  <button data-remap="southpaw">Southpaw sticks</button>
+                  <button data-remap="claw">Claw (L1 → A)</button>
+                </div>
+                <p class="footnote">Remaps apply to HyperPad's shaped output and overlay. The OS still sees the stock pad.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================ MACROS =========================== -->
+        <section class="panel" data-panel="macros">
+          <div class="panel-head">
+            <div>
+              <p class="eyebrow"><i></i>MODULE 05 — TIMELINE</p>
+              <h2>Macro <span class="grad">Recorder</span></h2>
+              <p class="sub">Capture a combo, inspect the exact timing, then replay it as a ghost.</p>
+            </div>
+            <div class="row">
+              <button class="btn primary" id="macroRec">Record</button>
+              <button class="btn subtle" id="macroStop">Stop</button>
+              <button class="btn" id="macroPlay">Play</button>
+              <select id="macroSpeed" class="mini-select">
+                <option value="0.5">0.5×</option>
+                <option value="1" selected>1×</option>
+                <option value="1.5">1.5×</option>
+                <option value="2">2×</option>
+              </select>
+              <label class="macro-loop" title="Repeat playback">
+                <input type="checkbox" id="macroLoop" />
+                <span>Loop</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="card macro-stage">
+            <div class="card-head">
+              <span class="label">TIMELINE</span>
+              <span class="muted" id="macroStatus">idle · 0.0s</span>
+              <div class="macro-tools">
+                <button class="link" id="macroZoomOut" title="Zoom out">−</button>
+                <span class="muted tiny" id="macroZoomVal">1×</span>
+                <button class="link" id="macroZoomIn" title="Zoom in">+</button>
+                <button class="link" id="macroZoomFit">fit</button>
+              </div>
+            </div>
+            <canvas id="macroTimeline" height="200"></canvas>
+            <div class="macro-legend">
+              <span><i class="lg-btns"></i>buttons</span>
+              <span><i class="lg-ls"></i>left stick</span>
+              <span><i class="lg-rs"></i>right stick</span>
+              <span><i class="lg-trig"></i>triggers</span>
+              <span class="spacer"></span>
+              <span class="muted tiny">click the timeline to seek</span>
+              <button class="link" id="macroSave">save clip</button>
+            </div>
+          </div>
+
+          <div class="macro-grid">
+            <div class="card">
+              <div class="card-head">
+                <span class="label">SAVED CLIPS</span>
+                <div class="macro-tools">
+                  <span class="muted" id="macroCount">0</span>
+                  <button class="link" id="macroExport">export</button>
+                  <button class="link" id="macroImport">import</button>
+                </div>
+              </div>
+              <input type="file" id="macroFile" accept=".json,application/json" hidden />
+              <div id="macroList" class="macro-list"></div>
+              <p class="footnote" id="macroEmpty">No clips yet. Hit Record, mash your combo, then Stop.</p>
+            </div>
+            <div class="card">
+              <div class="card-head"><span class="label">GHOST PLAYBACK</span></div>
+              <div id="macroGhost" class="ghost-grid"></div>
+              <p class="footnote">Playback paints the ghost pad only — HyperPad never injects inputs into other apps.</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- ========================== DUALSENSE ========================= -->
+        <section class="panel" data-panel="dualsense">
+          <div class="panel-head">
+            <div>
+              <p class="eyebrow"><i></i>MODULE 06 — HARDWARE</p>
+              <h2>DualSense <span class="grad">Effects</span></h2>
+              <p class="sub">Real HID control: lightbar, player LEDs, mic LED and adaptive triggers.</p>
+            </div>
+            <span class="pill" id="hidBadge">DISCONNECTED</span>
+          </div>
+
+          <div class="hid-grid">
+            <div class="card col-4">
+              <div class="card-head"><span class="label">HID LINK</span></div>
+              <p class="hid-name" id="hidDevice">No HID device connected</p>
+              <p class="hint" id="hidDetail">Input and rumble work without this. Lighting and trigger effects need WebHID.</p>
+              <div class="hid-actions">
+                <button class="btn primary" id="hidConnect">Connect pad</button>
+                <button class="btn subtle" id="hidDisconnect">Disconnect</button>
+              </div>
+              <div class="divider"></div>
+              <div class="kv"><span>Vendor</span><b id="hidVendor">—</b></div>
+              <div class="kv"><span>Product</span><b id="hidProduct">—</b></div>
+              <div class="kv"><span>Reports</span><b id="hidReports">—</b></div>
+              <p class="footnote" id="hidNote">USB recommended. Close Steam / DS4Windows if writes fail. Bluetooth pads expose fewer output reports.</p>
+            </div>
+
+            <div class="card col-8">
+              <div class="card-head">
+                <span class="label">LIGHTBAR</span>
+                <span class="muted" id="lbStatus">idle</span>
+              </div>
+              <div class="lightbar">
+                <div class="lb-glow" id="lbPreview"></div>
+                <div class="lb-controls">
+                  <div class="swatches" id="lbPresets">
+                    <button data-color="#22d3ee" style="--sw:#22d3ee"></button>
+                    <button data-color="#e879f9" style="--sw:#e879f9"></button>
+                    <button data-color="#a3e635" style="--sw:#a3e635"></button>
+                    <button data-color="#f97316" style="--sw:#f97316"></button>
+                    <button data-color="#ef4444" style="--sw:#ef4444"></button>
+                    <button data-color="#3b82f6" style="--sw:#3b82f6"></button>
+                    <button data-color="#ffffff" style="--sw:#ffffff"></button>
+                  </div>
+                  <div class="kv"><span>Color</span><input type="color" id="lightbarColor" value="#22d3ee" /></div>
+                  <div class="slider-row"><span>Brightness</span><input type="range" id="lbBrightness" min="0" max="3" step="1" value="2" /><b id="lbBrightnessVal">MED</b></div>
+                  <div class="kv"><span>Mode</span>
+                    <select id="lbMode" class="mini-select">
+                      <option value="solid">Solid</option>
+                      <option value="pulse">Pulse</option>
+                      <option value="breathe">Breathe</option>
+                      <option value="rainbow">Rainbow</option>
+                      <option value="reactive">Reactive</option>
+                      <option value="party">Party</option>
+                    </select>
+                  </div>
+                  <p class="footnote" id="lbModeHint">One colour, always on.</p>
+                  <div class="row">
+                    <button class="btn primary small" id="lbApply">Apply</button>
+                    <button class="btn subtle small" id="lbStop">Stop</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="card col-4">
+              <div class="card-head"><span class="label">PAD LEDs</span></div>
+              <div class="led-picker" id="playerLeds">
+                <button data-leds="0">Off</button>
+                <button data-leds="4">Center</button>
+                <button data-leds="10">Inner</button>
+                <button data-leds="17">Outer</button>
+                <button data-leds="31" class="active">All</button>
+              </div>
+              <div class="divider"></div>
+              <label class="switch-row"><span>Mic LED</span><span class="switch"><input type="checkbox" id="micLed" /><i></i></span></label>
+              <p class="footnote">Player LEDs sit under the touchpad. Mic LED is the tiny light by the mute button.</p>
+            </div>
+
+            <div class="card col-8">
+              <div class="card-head">
+                <span class="label">ADAPTIVE TRIGGERS</span>
+                <div class="seg" id="triggerSide">
+                  <button data-trigger="right" class="active">R2</button>
+                  <button data-trigger="left">L2</button>
+                </div>
+              </div>
+              <div class="trigger-edit">
+                <div class="trigger-fields">
+                  <div class="kv"><span>Effect</span>
+                    <select id="trigMode" class="mini-select">
+                      <option value="off">Off</option>
+                      <option value="feedback">Feedback</option>
+                      <option value="weapon">Weapon</option>
+                      <option value="vibration">Vibration</option>
+                      <option value="slope">Slope</option>
+                      <option value="custom">Custom zones</option>
+                    </select>
+                  </div>
+                  <div class="slider-row"><span>Start zone</span><input type="range" id="trigStart" min="0" max="9" value="3" /><b id="trigStartVal">3</b></div>
+                  <div class="slider-row"><span>End zone</span><input type="range" id="trigEnd" min="1" max="9" value="7" /><b id="trigEndVal">7</b></div>
+                  <div class="slider-row"><span>Strength</span><input type="range" id="trigStrength" min="1" max="8" value="5" /><b id="trigStrengthVal">5</b></div>
+                  <div class="slider-row"><span>Frequency</span><input type="range" id="trigFreq" min="1" max="255" value="40" /><b id="trigFreqVal">40 Hz</b></div>
+                  <div class="row">
+                    <button class="btn primary small" id="trigApply">Send to pad</button>
+                    <button class="btn subtle small" id="trigReset">Reset</button>
+                  </div>
+                  <p class="footnote" id="trigHint">Feedback: constant resistance from the start zone. Great for brakes and heavy triggers.</p>
+                </div>
+                <canvas id="trigPreview" height="200"></canvas>
+              </div>
+            </div>
+
+            <div class="card col-12 trigger-lab">
+              <div class="card-head">
+                <span class="label">TRIGGER LAB</span>
+                <span class="muted" id="trigLabStatus">paint zones · send to either trigger</span>
+              </div>
+              <div class="trigger-lab-grid">
+                <div class="trig-lab-presets" id="trigPresets">
+                  <button data-trigpreset="brake">Brake</button>
+                  <button data-trigpreset="wall">Wall</button>
+                  <button data-trigpreset="ramp">Ramp</button>
+                  <button data-trigpreset="rattle">Rattle</button>
+                  <button data-trigpreset="bow">Bow</button>
+                  <button data-trigpreset="gallop">Galloping</button>
+                  <button data-trigpreset="machine">Machine</button>
+                  <button data-trigpreset="clear">Clear</button>
+                </div>
+                <div class="trig-lab-stage">
+                  <canvas id="trigLabCanvas" height="200"></canvas>
+                  <p class="footnote">Click or drag across the 10 zones to paint resistance, then send it. The live bar follows your squeeze.</p>
+                </div>
+              </div>
+              <div class="row">
+                <button class="btn primary small" id="trigLabL">Send to L2</button>
+                <button class="btn primary small" id="trigLabR">Send to R2</button>
+                <button class="btn subtle small" id="trigLabOff">Release both</button>
+                <span class="muted tiny" id="trigLabResult">—</span>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <footer class="statusbar">
+      <div class="sb-left">
+        <span class="sb-led" id="sbLed"></span>
+        <b id="sbState">STANDBY</b>
+        <span class="sb-hint" id="sbHint">Connect a controller to begin</span>
+      </div>
+      <div class="sb-right">
+        <span class="sb-kv">PAD <b id="sbPad">NONE</b></span>
+        <span class="sb-kv">HID <b id="sbHid">OFF</b></span>
+        <span class="sb-kv">FPS <b id="sbFps">--</b></span>
+        <span class="sb-ver" id="sbVer">v1.4.0</span>
+      </div>
+    </footer>
+  </div>
+
+  <div class="palette-backdrop" id="palette">
+    <div class="palette">
+      <div class="palette-head">
+        <span class="label">COMMAND PALETTE</span>
+        <kbd>ESC</kbd>
+      </div>
+      <input id="paletteInput" placeholder="Jump to a tab, tool or action…" autocomplete="off" spellcheck="false" />
+      <div class="palette-list" id="paletteList"></div>
+      <div class="palette-foot"><span>↑ ↓ navigate</span><span>Enter run</span><span>Ctrl K toggle</span></div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="modal">
+    <div class="modal">
+      <span class="label" id="modalLabel">PROFILE</span>
+      <h3 id="modalTitle">Rename profile</h3>
+      <input id="modalInput" autocomplete="off" spellcheck="false" />
+      <div class="row end">
+        <button class="btn subtle" id="modalCancel">Cancel</button>
+        <button class="btn primary" id="modalOk">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toasts" id="toasts"></div>
+
+  <script src="js/pad.js"></script>
+  <script src="js/hid.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

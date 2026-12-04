@@ -1,0 +1,49 @@
+{
+  "name": "hyperpad",
+  "productName": "HyperPad",
+  "version": "1.4.0",
+  "description": "HyperPad - a controller studio for PS5, PS4, Xbox and more",
+  "main": "main.js",
+  "author": "HyperPad",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "smoke": "electron . --smoke",
+    "dist": "electron-builder --win portable"
+  },
+  "devDependencies": {
+    "electron": "31.7.7",
+    "electron-builder": "24.13.3"
+  },
+  "build": {
+    "appId": "com.hyperpad.studio",
+    "productName": "HyperPad",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "preload-splash.js",
+      "src/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "portable": {
+      "artifactName": "HyperPad-${version}.exe",
+      "splashImage": "build/splash.bmp"
+    }
+  }
+}

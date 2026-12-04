@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="neon">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+  <title>HyperPad Overlay</title>
+  <link rel="stylesheet" href="overlay.css" />
+</head>
+<body>
+  <div class="ov" id="ov">
+    <div class="ov-head">
+      <span class="dot" id="ovDot"></span>
+      <b id="ovName">No controller</b>
+      <span class="ov-tag">HYPERPAD</span>
+    </div>
+    <div class="ov-body">
+      <div class="sticks">
+        <div class="stick">
+          <canvas id="ovLS" width="92" height="92"></canvas>
+          <span>L</span>
+        </div>
+        <div class="stick">
+          <canvas id="ovRS" width="92" height="92"></canvas>
+          <span>R</span>
+        </div>
+      </div>
+
+      <div class="btns" id="ovButtons"></div>
+
+      <div class="trigs">
+        <div class="trig">
+          <div class="trig-top"><span>L2</span><b id="ovL2v">0%</b></div>
+          <div class="track"><i id="ovL2"></i></div>
+        </div>
+        <div class="trig">
+          <div class="trig-top"><span>R2</span><b id="ovR2v">0%</b></div>
+          <div class="track"><i id="ovR2"></i></div>
+        </div>
+        <div class="ov-meta" id="ovMeta">no pad</div>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/pad.js"></script>
+  <script src="js/overlay.js"></script>
+</body>
+</html>

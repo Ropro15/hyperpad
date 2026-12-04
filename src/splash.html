@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:" />
+  <title>HyperPad</title>
+  <style>
+    :root {
+      --accent: #22e3ff;
+      --accent-2: #a855f7;
+      --accent-3: #ff4fd8;
+      --text: #eef4ff;
+      --muted: #93a0b9;
+      --faint: #566179;
+      --mono: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: transparent;
+      overflow: hidden;
+      font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+      color: var(--text);
+      user-select: none;
+      cursor: default;
+    }
+
+    body { display: grid; place-items: center; }
+
+    .boot {
+      position: relative;
+      width: 620px;
+      height: 392px;
+      border-radius: 26px;
+      border: 1px solid rgba(190, 210, 255, 0.16);
+      background:
+        radial-gradient(ellipse 60% 52% at 50% 54%, rgba(34, 227, 255, 0.14), transparent 72%),
+        radial-gradient(ellipse 52% 46% at 4% -8%, rgba(168, 85, 247, 0.26), transparent 70%),
+        radial-gradient(ellipse 40% 40% at 104% 100%, rgba(255, 79, 216, 0.14), transparent 70%),
+        linear-gradient(168deg, #0a0e19, #04050a 72%);
+      box-shadow:
+        0 46px 130px -34px rgba(0, 0, 0, 0.95),
+        0 0 110px -42px rgba(34, 227, 255, 0.85),
+        inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      overflow: hidden;
+      opacity: 0;
+      transform: scale(0.986) translateY(4px);
+      animation: bootIn 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) 0.03s forwards;
+      transition: opacity 0.22s ease, transform 0.22s ease;
+    }
+
+    .boot.fade-out { opacity: 0; transform: scale(1.012); }
+
+    @keyframes bootIn { to { opacity: 1; transform: none; } }
+
+    .boot::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0.05;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+      z-index: 6;
+    }
+
+    .boot::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: 26px;
+      box-shadow: inset 0 0 90px -40px rgba(34, 227, 255, 0.5);
+      pointer-events: none;
+      z-index: 5;
+    }
+
+    .fx {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      opacity: 0.7;
+      pointer-events: none;
+    }
+
+    .grid {
+      position: absolute;
+      inset: -40%;
+      background-image:
+        linear-gradient(rgba(160, 190, 255, 0.06) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(160, 190, 255, 0.06) 1px, transparent 1px);
+      background-size: 44px 44px;
+      transform: perspective(460px) rotateX(62deg) translateY(16%);
+      mask-image: radial-gradient(ellipse 46% 40% at 50% 62%, #000 0%, transparent 72%);
+      -webkit-mask-image: radial-gradient(ellipse 46% 40% at 50% 62%, #000 0%, transparent 72%);
+      animation: gridPan 7s linear infinite;
+      opacity: 0.6;
+      pointer-events: none;
+    }
+
+    @keyframes gridPan { to { background-position: 0 44px, 44px 0; } }
+
+    .scan {
+      position: absolute;
+      left: 0;
+      right: 0;
+      height: 110px;
+      top: -110px;
+      background: linear-gradient(180deg, transparent, rgba(34, 227, 255, 0.06), transparent);
+      animation: scan 4.2s ease-in-out infinite;
+      pointer-events: none;
+      z-index: 4;
+    }
+
+    @keyframes scan { 62%, 100% { transform: translateY(520px); } }
+
+    .corner-tick {
+      position: absolute;
+      width: 14px; height: 14px;
+      border-color: rgba(190, 215, 255, 0.28);
+      border-style: solid;
+      border-width: 0;
+      z-index: 7;
+    }
+    .ct-1 { left: 14px; top: 14px; border-left-width: 1px; border-top-width: 1px; border-radius: 6px 0 0 0; }
+    .ct-2 { right: 14px; top: 14px; border-right-width: 1px; border-top-width: 1px; border-radius: 0 6px 0 0; }
+    .ct-3 { left: 14px; bottom: 14px; border-left-width: 1px; border-bottom-width: 1px; border-radius: 0 0 0 6px; }
+    .ct-4 { right: 14px; bottom: 14px; border-right-width: 1px; border-bottom-width: 1px; border-radius: 0 0 6px 0; }
+
+    .top {
+      position: relative;
+      z-index: 8;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 22px 25px 0;
+    }
+
+    .mark {
+      width: 38px;
+      height: 38px;
+      border-radius: 12px;
+      display: grid;
+      place-items: center;
+      background: linear-gradient(142deg, var(--accent), var(--accent-2));
+      box-shadow: 0 0 30px -2px rgba(34, 227, 255, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+      position: relative;
+      flex: 0 0 38px;
+    }
+    .mark::after {
+      content: "";
+      position: absolute;
+      inset: -5px;
+      border-radius: 16px;
+      border: 1px solid rgba(34, 227, 255, 0.4);
+      animation: markHalo 3.2s ease-in-out infinite;
+    }
+    @keyframes markHalo { 50% { transform: scale(1.09); opacity: 0.4; } }
+    .mark svg { width: 26px; height: 26px; fill: #04050a; position: relative; z-index: 1; }
+
+    .word h1 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 800;
+      letter-spacing: 0.22em;
+      line-height: 1;
+    }
+    .word h1 span {
+      background: linear-gradient(90deg, var(--accent), var(--accent-2));
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+    .word p {
+      margin: 6px 0 0;
+      font-size: 7px;
+      font-weight: 700;
+      letter-spacing: 0.36em;
+      color: var(--faint);
+    }
+
+    .top-right {
+      margin-left: auto;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .boot-chip {
+      font-family: var(--mono);
+      font-size: 7px;
+      letter-spacing: 0.18em;
+      color: var(--accent);
+      border: 1px solid rgba(34, 227, 255, 0.28);
+      background: rgba(34, 227, 255, 0.07);
+      border-radius: 999px;
+      padding: 4px 8px;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .boot-chip i {
+      width: 4px; height: 4px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 8px var(--accent);
+      animation: blink 1.4s ease-in-out infinite;
+    }
+    @keyframes blink { 50% { opacity: 0.25; } }
+
+    .badge {
+      font-family: var(--mono);
+      font-size: 8px;
+      letter-spacing: 0.12em;
+      color: var(--faint);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-radius: 999px;
+      padding: 4px 9px;
+      background: rgba(255, 255, 255, 0.02);
+    }
+
+    .stage {
+      position: relative;
+      height: 196px;
+      display: grid;
+      place-items: center;
+      margin-top: 4px;
+      z-index: 8;
+    }
+
+    .holo {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 300px;
+      height: 300px;
+      transform: translate(-50%, -50%);
+      border-radius: 50%;
+      pointer-events: none;
+    }
+    .holo i {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      border: 1px solid rgba(130, 180, 255, 0.12);
+    }
+    .holo i:nth-child(1) {
+      border-color: rgba(34, 227, 255, 0.3);
+      border-style: dashed;
+      animation: spin 18s linear infinite;
+    }
+    .holo i:nth-child(2) {
+      inset: 34px;
+      border-color: rgba(168, 85, 247, 0.22);
+      animation: spin 26s linear infinite reverse;
+    }
+    .holo i:nth-child(3) {
+      inset: -28px;
+      border-color: rgba(255, 79, 216, 0.12);
+      border-style: dotted;
+      animation: spin 40s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .holo::after {
+      content: "";
+      position: absolute;
+      left: 8%; right: 8%; bottom: 18px;
+      height: 40px;
+      border-radius: 50%;
+      background: radial-gradient(ellipse at center, rgba(34, 227, 255, 0.55), transparent 70%);
+      filter: blur(24px);
+      opacity: 0.5;
+    }
+
+    .pad {
+      position: relative;
+      width: 296px;
+      height: auto;
+      z-index: 2;
+      opacity: 0;
+      animation: padIn 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) 0.16s forwards, padFloat 6s ease-in-out 1s infinite;
+      filter: drop-shadow(0 26px 30px rgba(0, 0, 0, 0.65));
+    }
+
+    @keyframes padIn { from { opacity: 0; transform: translateY(14px) scale(0.97); } to { opacity: 1; transform: none; } }
+    @keyframes padFloat { 50% { transform: translateY(-6px); } }
+
+    .pad .shell {
+      fill: url(#body);
+      stroke: rgba(200, 220, 255, 0.24);
+      stroke-width: 1.4;
+    }
+    .pad .rim { fill: none; stroke: rgba(220, 235, 255, 0.12); stroke-width: 1; }
+    .pad .stick { fill: #080c14; stroke: rgba(255, 255, 255, 0.16); }
+    .pad .stick-in { fill: #121826; stroke: rgba(255, 255, 255, 0.08); }
+    .pad .dpad { fill: rgba(255, 255, 255, 0.08); stroke: rgba(255, 255, 255, 0.13); }
+    .pad .face { fill: none; stroke: rgba(255, 255, 255, 0.18); stroke-width: 1.2; }
+    .pad .touch { fill: rgba(255, 255, 255, 0.05); stroke: rgba(255, 255, 255, 0.12); }
+    .pad .bar {
+      fill: var(--accent);
+      filter: drop-shadow(0 0 10px var(--accent));
+      animation: barPulse 2.6s ease-in-out infinite;
+    }
+    .pad .led { fill: var(--accent); opacity: 0.9; animation: ledPulse 2.6s ease-in-out infinite; }
+    .pad .spark { fill: var(--accent-3); opacity: 0.9; animation: barPulse 2.6s ease-in-out 0.6s infinite; }
+
+    @keyframes barPulse { 50% { opacity: 0.4; filter: drop-shadow(0 0 20px var(--accent)); } }
+    @keyframes ledPulse { 50% { opacity: 0.2; } }
+
+    .rail {
+      position: absolute;
+      right: 26px;
+      top: 30px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-family: var(--mono);
+      font-size: 6.5px;
+      letter-spacing: 0.16em;
+      color: rgba(160, 185, 230, 0.35);
+      text-align: right;
+      pointer-events: none;
+    }
+    .rail span { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+    .rail span::after {
+      content: "";
+      width: 14px;
+      height: 1px;
+      background: rgba(160, 185, 230, 0.25);
+    }
+    .rail span.hot { color: var(--accent); }
+    .rail span.hot::after { background: var(--accent); box-shadow: 0 0 6px var(--accent); }
+
+    .status {
+      position: relative;
+      z-index: 8;
+      padding: 0 26px;
+    }
+
+    .status-line {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 14px;
+      margin-bottom: 10px;
+    }
+
+    .status-copy { min-width: 0; }
+
+    .step {
+      display: block;
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .substep {
+      display: block;
+      margin-top: 5px;
+      font-family: var(--mono);
+      font-size: 7.5px;
+      letter-spacing: 0.08em;
+      color: var(--faint);
+      height: 10px;
+    }
+
+    .pct-wrap {
+      display: flex;
+      align-items: baseline;
+      gap: 3px;
+      font-family: var(--mono);
+      color: var(--accent);
+      text-shadow: 0 0 22px rgba(34, 227, 255, 0.55);
+    }
+    .pct { font-size: 25px; font-weight: 600; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+    .pct-sign { font-size: 10px; opacity: 0.6; }
+
+    .track {
+      position: relative;
+      height: 6px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.07);
+      overflow: hidden;
+    }
+
+    .track::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background-image: repeating-linear-gradient(90deg, transparent 0 7px, rgba(5, 7, 13, 0.85) 7px 9px);
+      z-index: 2;
+      pointer-events: none;
+    }
+
+    .track i {
+      position: absolute;
+      inset: 0 auto 0 0;
+      width: 4%;
+      border-radius: 4px;
+      background: linear-gradient(90deg, var(--accent), var(--accent-2) 62%, var(--accent-3));
+      box-shadow: 0 0 18px rgba(34, 227, 255, 0.8);
+      transition: width 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+
+    .track i::after {
+      content: "";
+      position: absolute;
+      right: -2px; top: -3px; bottom: -3px;
+      width: 14px;
+      background: radial-gradient(ellipse at center, #fff, transparent 70%);
+      opacity: 0.55;
+    }
+
+    .ticks {
+      display: flex;
+      justify-content: space-between;
+      margin-top: 7px;
+      padding: 0 1px;
+    }
+    .ticks i {
+      width: 1px;
+      height: 3px;
+      background: rgba(255, 255, 255, 0.12);
+      transition: background 0.3s;
+    }
+    .ticks i.on { background: var(--accent); box-shadow: 0 0 4px var(--accent); }
+
+    .hint {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-top: 12px;
+      font-family: var(--mono);
+      font-size: 7px;
+      letter-spacing: 0.1em;
+      color: var(--faint);
+    }
+
+    .hint kbd {
+      font-family: inherit;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 3px;
+      padding: 1px 4px;
+      font-size: 6.5px;
+      color: var(--muted);
+    }
+
+    .log {
+      display: flex;
+      gap: 12px;
+      margin-top: 9px;
+      min-height: 12px;
+      font-family: var(--mono);
+      font-size: 6.5px;
+      letter-spacing: 0.06em;
+      color: rgba(140, 160, 195, 0.5);
+      overflow: hidden;
+      white-space: nowrap;
+    }
+    .log span {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      animation: logIn 0.3s ease both;
+    }
+    .log span::before {
+      content: "✓";
+      color: var(--accent);
+      opacity: 0.7;
+    }
+    .log span:last-child { color: var(--muted); }
+    .log span:last-child::before { content: "›"; color: var(--accent-3); opacity: 1; }
+    @keyframes logIn { from { opacity: 0; transform: translateX(-4px); } }
+
+    .corner {
+      position: absolute;
+      right: 25px;
+      bottom: 7px;
+      font-family: var(--mono);
+      font-size: 6.5px;
+      color: rgba(255, 255, 255, 0.16);
+      letter-spacing: 0.18em;
+      z-index: 8;
+    }
+
+    .boot.ready .track i { box-shadow: 0 0 30px rgba(34, 227, 255, 1); }
+    .boot.ready .pct { color: #fff; }
+  </style>
+</head>
+<body>
+  <main class="boot" id="boot">
+    <canvas class="fx" id="fx" width="620" height="392" aria-hidden="true"></canvas>
+    <div class="grid" aria-hidden="true"></div>
+    <div class="scan" aria-hidden="true"></div>
+    <span class="corner-tick ct-1" aria-hidden="true"></span>
+    <span class="corner-tick ct-2" aria-hidden="true"></span>
+    <span class="corner-tick ct-3" aria-hidden="true"></span>
+    <span class="corner-tick ct-4" aria-hidden="true"></span>
+
+    <div class="top">
+      <div class="mark" aria-hidden="true">
+        <svg viewBox="0 0 32 32">
+          <path d="M16 7c4.2 0 6.6.7 8.4 2.3 2.2 2 4 6.1 4.7 10.5.5 3.4-1.4 5.9-4 5.9-2.2 0-3.4-2-4.4-4-.9-1.8-1.8-2.9-4.7-2.9s-3.8 1.1-4.7 2.9c-1 2-2.2 4-4.4 4-2.6 0-4.5-2.5-4-5.9C3.6 15.4 5.4 11.3 7.6 9.3 9.4 7.7 11.8 7 16 7Z" />
+          <circle cx="10.6" cy="14.6" r="2.1" />
+          <circle cx="21.4" cy="17.2" r="2.1" />
+        </svg>
+      </div>
+      <div class="word">
+        <h1>HYPER<span>PAD</span></h1>
+        <p>CONTROLLER STUDIO</p>
+      </div>
+      <div class="top-right">
+        <span class="boot-chip"><i></i>BOOT SEQUENCE</span>
+        <span class="badge" id="version">v1.4.0</span>
+      </div>
+    </div>
+
+    <div class="stage">
+      <div class="holo" aria-hidden="true"><i></i><i></i><i></i></div>
+      <svg class="pad" viewBox="0 0 300 172" aria-hidden="true">
+        <defs>
+          <linearGradient id="body" x1="0" y1="0" x2="0.15" y2="1">
+            <stop offset="0" stop-color="#313c54" />
+            <stop offset="0.4" stop-color="#161d2c" />
+            <stop offset="1" stop-color="#070a11" />
+          </linearGradient>
+        </defs>
+        <path class="shell" d="M150 18c-31 0-49 3-61 13-17 14-27 40-30 66-4 26 8 44 27 46 16 2 24-13 31-28 7-15 18-23 33-23s26 8 33 23c7 15 15 30 31 28 19-2 31-20 27-46-3-26-13-52-30-66-12-10-30-13-61-13Z" />
+        <path class="rim" d="M150 24c-28 0-45 3-56 12-15 12-24 35-27 58-3 21 6 35 20 37 11 1 17-9 23-22 8-18 21-27 40-27s32 9 40 27c6 13 12 23 23 22 14-2 23-16 20-37-3-23-12-46-27-58-11-9-28-12-56-12Z" />
+        <rect class="touch" x="114" y="30" width="72" height="26" rx="9" />
+        <rect class="bar" x="124" y="59" width="52" height="4" rx="2" />
+        <g class="led">
+          <circle cx="141" cy="68" r="1.5" />
+          <circle cx="147" cy="68" r="1.5" />
+          <circle cx="153" cy="68" r="1.5" />
+          <circle cx="159" cy="68" r="1.5" />
+        </g>
+        <ellipse class="stick" cx="104" cy="96" rx="17" ry="17" />
+        <ellipse class="stick-in" cx="104" cy="96" rx="10" ry="10" />
+        <ellipse class="stick" cx="196" cy="96" rx="17" ry="17" />
+        <ellipse class="stick-in" cx="196" cy="96" rx="10" ry="10" />
+        <g class="dpad">
+          <rect x="63" y="58" width="8" height="26" rx="2.5" />
+          <rect x="54" y="67" width="26" height="8" rx="2.5" />
+        </g>
+        <g class="face">
+          <circle cx="236" cy="59" r="6" />
+          <circle cx="249" cy="72" r="6" />
+          <circle cx="236" cy="85" r="6" />
+          <circle cx="223" cy="72" r="6" />
+        </g>
+        <rect class="touch" x="60" y="22" width="24" height="7" rx="3.5" />
+        <rect class="touch" x="216" y="22" width="24" height="7" rx="3.5" />
+        <circle class="spark" cx="72" cy="148" r="2" />
+        <circle class="spark" cx="228" cy="148" r="2" />
+      </svg>
+
+      <div class="rail" aria-hidden="true">
+        <span class="hot">HID BRIDGE</span>
+        <span>GAMEPAD API</span>
+        <span>LIGHT ENGINE</span>
+        <span>SAFE STORAGE</span>
+      </div>
+    </div>
+
+    <div class="status">
+      <div class="status-line">
+        <div class="status-copy">
+          <span class="step" id="step">Starting HyperPad</span>
+          <span class="substep" id="substep">initialising renderer</span>
+        </div>
+        <div class="pct-wrap"><span class="pct" id="pct">0</span><span class="pct-sign">%</span></div>
+      </div>
+      <div class="track"><i id="bar"></i></div>
+      <div class="ticks" id="ticks" aria-hidden="true"></div>
+      <div class="log" id="log" aria-hidden="true"></div>
+      <div class="hint">
+        <span>PRESS ANY KEY TO SKIP</span>
+        <span><kbd>CTRL</kbd> + <kbd>K</kbd> COMMAND PALETTE</span>
+      </div>
+    </div>
+
+    <span class="corner">HYPERPAD.STUDIO</span>
+  </main>
+
+  <script src="splash.js"></script>
+</body>
+</html>
