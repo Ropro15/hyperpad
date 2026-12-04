@@ -2,6 +2,11 @@ name: Release build
 
 on:
   workflow_dispatch:
+    inputs:
+      source_url:
+        description: Optional HTTPS source archive to build instead of the repository tree
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -12,6 +17,19 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Overlay source archive
+        if: inputs.source_url != ''
+        shell: pwsh
+        env:
+          SOURCE_URL: ${{ inputs.source_url }}
+        run: |
+          New-Item -ItemType Directory -Path "$env:RUNNER_TEMP\src" -Force | Out-Null
+          Invoke-WebRequest -Uri $env:SOURCE_URL -OutFile "$env:RUNNER_TEMP\source.zip"
+          Expand-Archive -Path "$env:RUNNER_TEMP\source.zip" -DestinationPath "$env:RUNNER_TEMP\src" -Force
+          Get-ChildItem "$env:RUNNER_TEMP\src" -Force | ForEach-Object {
+            Copy-Item $_.FullName -Destination $env:GITHUB_WORKSPACE -Recurse -Force
+          }
 
       - uses: actions/setup-node@v4
         with:
