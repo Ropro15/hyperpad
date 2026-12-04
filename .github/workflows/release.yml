@@ -19,7 +19,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path app -Force | Out-Null
-          Invoke-WebRequest -Uri "https://hyperpad-7m0bfi.freebuff.site/assets/HyperPad-1.4.0-source.zip" -OutFile HyperPad-1.4.0-source.zip
+          Invoke-WebRequest -Uri "https://hyperpad-7m0bfi.freebuff.site/assets/HyperPad-1.4.0-source.zip?v=2" -OutFile HyperPad-1.4.0-source.zip
           Expand-Archive -Path HyperPad-1.4.0-source.zip -DestinationPath app -Force
 
       - uses: actions/setup-node@v4
@@ -36,9 +36,14 @@ jobs:
         shell: pwsh
         run: npm run dist
 
+      - name: Package source archive
+        working-directory: app
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/make_source_zip.ps1
+
       - name: Attach assets to release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release upload v1.4.0 "app/dist/HyperPad-1.4.0.exe" "HyperPad-1.4.0-source.zip" --clobber --repo "${{ github.repository }}"
+          gh release upload v1.4.0 "app/dist/HyperPad-1.4.0.exe" "app/dist/HyperPad-1.4.0-source.zip" --clobber --repo "${{ github.repository }}"
