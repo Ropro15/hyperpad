@@ -10,7 +10,7 @@ Live input surface, DualSense lightbar and adaptive-trigger control over WebHID,
 
 Grab the latest portable Windows build from [the site](https://hyperpad-7m0bfi.freebuff.site) or [Releases](https://github.com/Ropro15/hyperpad/releases/latest):
 
-- `HyperPad-1.5.1.exe` — Windows 10/11 x64, ~69 MB, no installer, no admin rights
+- `HyperPad-1.5.2.exe` — Windows 10/11 x64, ~69 MB, no installer, no admin rights
 - Unsigned build: SmartScreen may warn on first run — **More info → Run anyway**
 - Full source archive is attached to every GitHub release alongside the exe
 

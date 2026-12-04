@@ -5,6 +5,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'" />
   <title>HyperPad — Controller Studio</title>
   <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="holo.css" />
 </head>
 <body>
   <div class="aurora" aria-hidden="true">
@@ -129,7 +130,7 @@
             <p>Any pad works. Gamepad API speaks PS5, PS4, Xbox, Switch Pro, 8BitDo and more.</p>
           </div>
           <div class="foot-meta">
-            <span id="footVersion">v1.5.1</span>
+            <span id="footVersion">v—</span>
             <span id="footElectron">Electron</span>
           </div>
         </div>
@@ -153,11 +154,13 @@
 
           <div class="live-grid">
             <div class="card stage">
+              <div class="stage-ambient" aria-hidden="true"><i></i><i></i><i></i></div>
+              <div class="stage-corners" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
               <div class="card-head">
                 <span class="label">INPUT SURFACE</span>
                 <span class="pill live" id="livePill"><i></i>LIVE</span>
               </div>
-              <div class="stage-hud" aria-hidden="true"><span>LIVE FEED</span><span>AXIS · HID</span></div>
+              <div class="stage-hud" aria-hidden="true"><span>HOLO FEED <b>01</b></span><span>AXIS · HID <b>LINK</b></span></div>
               <div class="pad-host" id="padHost"></div>
               <div class="stage-foot">
                 <button class="btn subtle" id="demoBtn">Try demo pad</button>
@@ -773,7 +776,7 @@
         <span class="sb-kv">PAD <b id="sbPad">NONE</b></span>
         <span class="sb-kv">HID <b id="sbHid">OFF</b></span>
         <span class="sb-kv">FPS <b id="sbFps">--</b></span>
-        <span class="sb-ver" id="sbVer">v1.5.1</span>
+        <span class="sb-ver" id="sbVer">v—</span>
       </div>
     </footer>
   </div>

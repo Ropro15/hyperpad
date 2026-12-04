@@ -1,7 +1,7 @@
 {
   "name": "hyperpad",
   "productName": "HyperPad",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "description": "HyperPad - a controller studio for PS5, PS4, Xbox and more",
   "main": "main.js",
   "author": "HyperPad",
@@ -10,7 +10,8 @@
   "scripts": {
     "start": "electron .",
     "smoke": "electron . --smoke",
-    "dist": "electron-builder --win portable"
+    "dist": "electron-builder --win portable",
+    "site:sync": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/sync_site.ps1"
   },
   "devDependencies": {
     "electron": "31.7.7",

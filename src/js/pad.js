@@ -123,7 +123,9 @@
       .map(
         (f) => `<g class="pbtn face" data-b="${f.i}" style="--btn:${colors[f.i]}"
           transform="translate(${geo.face.x + f.dx} ${geo.face.y + f.dy})">
+          <circle class="face-halo" r="28"></circle>
           <circle class="face-plate" r="19"></circle>
+          <circle class="face-inner" r="14.5"></circle>
           <text class="face-text">${labels[f.i]}</text>
         </g>`
       )
@@ -151,8 +153,11 @@
 
   function stickMarkup(label, pos, idx) {
     return `<g class="stick-group" data-stick="${label}" data-tip="${label === 'left' ? 'Left stick' : 'Right stick'}" transform="translate(${pos.x} ${pos.y})">
+      <circle class="stick-aura" r="55"></circle>
       <circle class="stick-well" r="46"></circle>
+      <path class="stick-ticks" d="M0 -43v5M0 43v-5M-43 0h5M43 0h-5"></path>
       <circle class="stick-notch" cx="0" cy="-39" r="2.4"></circle>
+      <circle class="stick-ring outer" r="43"></circle>
       <circle class="stick-ring" r="37"></circle>
       <polyline class="stick-trail" points=""></polyline>
       <g class="stick-move">
@@ -264,17 +269,90 @@
       <stop offset="0.5" class="stop-b"></stop>
       <stop offset="1" class="stop-a"></stop>
     </linearGradient>
+    <linearGradient id="padRim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" class="stop-a"></stop>
+      <stop offset="0.48" class="stop-b"></stop>
+      <stop offset="1" class="stop-c"></stop>
+    </linearGradient>
+    <linearGradient id="padIris" x1="0" y1="0" x2="0.75" y2="1">
+      <stop offset="0" class="stop-a" stop-opacity="0.32"></stop>
+      <stop offset="0.38" class="stop-b" stop-opacity="0.1"></stop>
+      <stop offset="0.7" class="stop-a" stop-opacity="0.04"></stop>
+      <stop offset="1" class="stop-c" stop-opacity="0.24"></stop>
+    </linearGradient>
+    <radialGradient id="holoAura" cx="0.5" cy="0.5" r="0.55">
+      <stop offset="0" class="stop-a" stop-opacity="0.18"></stop>
+      <stop offset="0.55" class="stop-b" stop-opacity="0.07"></stop>
+      <stop offset="1" class="stop-a" stop-opacity="0"></stop>
+    </radialGradient>
+    <radialGradient id="holoFade" cx="0.5" cy="0.5" r="0.62">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.9"></stop>
+      <stop offset="0.68" stop-color="#ffffff" stop-opacity="0.22"></stop>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"></stop>
+    </radialGradient>
+    <linearGradient id="holoScan" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" class="scan-stop" stop-opacity="0"></stop>
+      <stop offset="0.5" class="scan-stop" stop-opacity="0.26"></stop>
+      <stop offset="1" class="scan-stop" stop-opacity="0"></stop>
+    </linearGradient>
+    <pattern id="holoGrid" width="34" height="34" patternUnits="userSpaceOnUse">
+      <path class="holo-grid-line" d="M34 0H0V34"></path>
+    </pattern>
+    <mask id="holoMask">
+      <rect x="0" y="0" width="820" height="530" fill="url(#holoFade)"></rect>
+    </mask>
   </defs>
 
-  <ellipse class="glow-under" cx="410" cy="462" rx="255" ry="20"></ellipse>
+  <g class="holo-field" mask="url(#holoMask)" aria-hidden="true">
+    <rect class="holo-grid-fill" x="118" y="54" width="584" height="428" fill="url(#holoGrid)"></rect>
+    <ellipse class="holo-aura" cx="410" cy="278" rx="340" ry="232" fill="url(#holoAura)"></ellipse>
+    <ellipse class="holo-ring ring-a" cx="410" cy="278" rx="315" ry="207"></ellipse>
+    <ellipse class="holo-ring ring-b" cx="410" cy="278" rx="272" ry="178"></ellipse>
+    <ellipse class="holo-ring ring-c" cx="410" cy="278" rx="226" ry="146"></ellipse>
+    <path class="holo-arc" d="M 148 300 A 280 190 0 0 1 694 232"></path>
+    <path class="holo-arc arc-b" d="M 178 360 A 250 166 0 0 0 668 308"></path>
+  </g>
+  <ellipse class="holo-scan" cx="410" cy="120" rx="258" ry="30" fill="url(#holoScan)" aria-hidden="true"></ellipse>
+
+  <g class="holo-particles" aria-hidden="true">
+    <circle class="holo-particle p1" cx="174" cy="148" r="1.8"></circle>
+    <circle class="holo-particle p2" cx="672" cy="126" r="2.2"></circle>
+    <circle class="holo-particle p3" cx="132" cy="344" r="1.5"></circle>
+    <circle class="holo-particle p4" cx="706" cy="356" r="1.6"></circle>
+    <circle class="holo-particle p5" cx="248" cy="96" r="1.3"></circle>
+    <circle class="holo-particle p6" cx="602" cy="454" r="1.9"></circle>
+  </g>
+
+  <g class="holo-corners" aria-hidden="true">
+    <path d="M 156 106v-26h26"></path>
+    <path d="M 638 80h26v26"></path>
+    <path d="M 156 432v26h26"></path>
+    <path d="M 638 458h26v-26"></path>
+  </g>
+
+  <g class="pad-body">
+  <ellipse class="pad-halo outer" cx="410" cy="459" rx="292" ry="30"></ellipse>
+  <ellipse class="pad-halo inner" cx="410" cy="459" rx="238" ry="20"></ellipse>
+  <ellipse class="glow-under" cx="410" cy="462" rx="270" ry="24"></ellipse>
 
   <path class="pad-shell" d="${BODY_PATH}"></path>
+  <path class="pad-iridescence" d="${BODY_PATH}" fill="url(#padIris)"></path>
   <path class="pad-sheen" d="${BODY_PATH}"></path>
+  <path class="pad-edge" d="${BODY_PATH}"></path>
   <path class="pad-rim" d="${BODY_PATH}"></path>
+  <path class="pad-rim-hot" d="${BODY_PATH}"></path>
 
   <rect class="pad-faceplate" x="192" y="122" width="436" height="190" rx="95"></rect>
+  <path class="pad-faceplate-glow" d="M 218 250 C 246 144 330 126 410 126 C 490 126 574 144 602 250"></path>
   <path class="pad-seam" d="M 250 352 C 226 392 212 430 226 452"></path>
   <path class="pad-seam" d="M 570 352 C 594 392 608 430 594 452"></path>
+
+  <g class="pad-details" aria-hidden="true">
+    <path class="pad-vent" d="M 286 414h32M 286 421h22M 502 414h32M 512 421h22"></path>
+    <path class="pad-grip-line" d="M 168 278c-16 30-20 62-12 88M 652 278c16 30 20 62 12 88"></path>
+    <circle class="pad-screw" cx="246" cy="396" r="2"></circle>
+    <circle class="pad-screw" cx="574" cy="396" r="2"></circle>
+  </g>
 
   <g class="shoulders">
     <rect class="trig-neck" x="264" y="98" width="32" height="18" rx="8"></rect>
@@ -293,6 +371,7 @@
   ${small}
 
   <text class="pad-brand" x="${geo.brand.x}" y="${geo.brand.y}">HYPERPAD</text>
+  </g>
 </svg>
 <div class="pad-empty">
   <div class="ring"></div>

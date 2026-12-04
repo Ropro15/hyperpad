@@ -20,10 +20,21 @@
     type: 'xbox'
   };
 
+  const palette = { accent: '#22d3ee', accent2: '#a855f7' };
+  function refreshPalette() {
+    const rootStyle = getComputedStyle(document.documentElement);
+    palette.accent = rootStyle.getPropertyValue('--accent').trim() || '#22d3ee';
+    palette.accent2 = rootStyle.getPropertyValue('--accent-2').trim() || '#a855f7';
+  }
+
   const el = {
     ov: document.getElementById('ov'),
     name: document.getElementById('ovName'),
     dot: document.getElementById('ovDot'),
+    live: document.getElementById('ovLive'),
+    state: document.getElementById('ovState'),
+    lMag: document.getElementById('ovLMag'),
+    rMag: document.getElementById('ovRMag'),
     buttons: document.getElementById('ovButtons'),
     ls: document.getElementById('ovLS'),
     rs: document.getElementById('ovRS'),
@@ -55,7 +66,9 @@
     document.documentElement.dataset.theme = cfg.theme || 'neon';
     document.documentElement.style.setProperty('--scale', String(cfg.scale || 1));
     el.ov.style.transform = `scale(${cfg.scale || 1})`;
-    el.ov.style.opacity = String(cfg.opacity == null ? 1 : cfg.opacity);
+    el.ov.style.setProperty('--ov-opacity', String(cfg.opacity == null ? 1 : cfg.opacity));
+    el.ov.classList.toggle('compact', (cfg.scale || 1) <= 0.8);
+    refreshPalette();
     if (Array.isArray(cfg.labels)) buildButtons();
   }
 
@@ -95,40 +108,107 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, size, size);
 
-    const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#22d3ee';
+    const accent = palette.accent;
+    const accent2 = palette.accent2;
     const cx = size / 2;
     const cy = size / 2;
-    const R = size / 2 - 9;
+    const R = 36;
+    const px = cx + stick.x * R;
+    const py = cy + stick.y * R;
+    const pull = Math.min(1, Math.hypot(stick.x, stick.y));
 
+    ctx.save();
     ctx.beginPath();
-    ctx.arc(cx, cy, R, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(255,255,255,0.09)';
+    ctx.arc(cx, cy, R + 4.5, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(176,216,255,0.08)';
     ctx.lineWidth = 1;
     ctx.stroke();
 
     ctx.beginPath();
-    ctx.arc(cx, cy, R * 0.5, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+    ctx.setLineDash([2, 5]);
+    ctx.arc(cx, cy, R + 1, -Math.PI / 2, Math.PI * 1.5);
+    ctx.strokeStyle = accent;
+    ctx.globalAlpha = 0.28 + pull * 0.34;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, R * 0.55, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255,255,255,0.045)';
+    ctx.lineWidth = 1;
     ctx.stroke();
 
+    for (let i = 0; i < 4; i++) {
+      const a = (Math.PI / 2) * i;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * (R - 5), cy + Math.sin(a) * (R - 5));
+      ctx.lineTo(cx + Math.cos(a) * (R + 1), cy + Math.sin(a) * (R + 1));
+      ctx.strokeStyle = 'rgba(190,228,255,0.18)';
+      ctx.stroke();
+    }
+
+    ctx.beginPath();
+    ctx.moveTo(cx - R, cy);
+    ctx.lineTo(cx + R, cy);
+    ctx.moveTo(cx, cy - R);
+    ctx.lineTo(cx, cy + R);
+    ctx.strokeStyle = 'rgba(190,228,255,0.045)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    const trail = ctx.createLinearGradient(cx, cy, px, py);
+    trail.addColorStop(0, 'rgba(255,255,255,0.03)');
+    trail.addColorStop(0.55, accent);
+    trail.addColorStop(1, accent2);
     ctx.beginPath();
     ctx.moveTo(cx, cy);
-    ctx.lineTo(cx + stick.x * R, cy + stick.y * R);
-    ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+    ctx.lineTo(px, py);
+    ctx.strokeStyle = trail;
+    ctx.globalAlpha = 0.5;
+    ctx.lineWidth = 1.4;
+    ctx.lineCap = 'round';
     ctx.stroke();
+    ctx.globalAlpha = 1;
+
+    if (pull > 0.06) {
+      const angle = Math.atan2(stick.y, stick.x);
+      ctx.beginPath();
+      ctx.arc(cx, cy, R + 4.5, angle - 0.28, angle + 0.28);
+      ctx.strokeStyle = accent;
+      ctx.globalAlpha = 0.72;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
 
     ctx.beginPath();
-    ctx.arc(cx + stick.x * R, cy + stick.y * R, 6, 0, Math.PI * 2);
+    ctx.arc(px, py, 10.5, 0, Math.PI * 2);
     ctx.fillStyle = accent;
-    ctx.shadowColor = accent;
-    ctx.shadowBlur = 10;
+    ctx.globalAlpha = 0.12 + pull * 0.1;
     ctx.fill();
+    ctx.globalAlpha = 1;
+
+    ctx.beginPath();
+    ctx.arc(px, py, 6.4, 0, Math.PI * 2);
+    ctx.fillStyle = '#071018';
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 1.8;
+    ctx.shadowColor = accent;
+    ctx.shadowBlur = 11;
+    ctx.fill();
+    ctx.stroke();
     ctx.shadowBlur = 0;
 
     ctx.beginPath();
-    ctx.arc(cx + stick.x * R, cy + stick.y * R, 2, 0, Math.PI * 2);
-    ctx.fillStyle = '#06070c';
+    ctx.arc(px, py, 2.1, 0, Math.PI * 2);
+    ctx.fillStyle = accent2;
+    ctx.shadowColor = accent2;
+    ctx.shadowBlur = 7;
     ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.restore();
   }
 
   let last = 0;
@@ -146,7 +226,11 @@
       el.ov.classList.add('off');
       el.name.textContent = 'NO CONTROLLER';
       el.dot.classList.remove('on');
+      el.live.classList.remove('on');
+      el.state.textContent = 'STANDBY';
       el.meta.textContent = 'waiting';
+      el.lMag.textContent = '0.00';
+      el.rMag.textContent = '0.00';
       el.buttons.querySelectorAll('.obtn').forEach((b) => b.classList.remove('on'));
       el.l2.style.width = '0%';
       el.r2.style.width = '0%';
@@ -159,6 +243,8 @@
 
     el.ov.classList.remove('off');
     el.dot.classList.add('on');
+    el.live.classList.add('on');
+    el.state.textContent = 'LIVE';
     el.name.textContent = pad.id.split('(')[0].trim() || 'Controller';
     el.meta.textContent = pad.mapping === 'standard' ? 'ready' : 'raw map';
 
@@ -205,6 +291,8 @@
 
     drawStick(el.ls, left);
     drawStick(el.rs, right);
+    el.lMag.textContent = Math.min(1, Math.hypot(left.x, left.y)).toFixed(2);
+    el.rMag.textContent = Math.min(1, Math.hypot(right.x, right.y)).toFixed(2);
 
     el.buttons.querySelectorAll('.obtn').forEach((b) => {
       b.classList.toggle('on', !!mapped[Number(b.dataset.ovb)]);
@@ -215,6 +303,7 @@
     el.r2v.textContent = `${Math.round(r2 * 100)}%`;
   }
 
+  refreshPalette();
   buildButtons();
   requestAnimationFrame(frame);
 })();

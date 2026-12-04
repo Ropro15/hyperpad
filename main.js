@@ -468,6 +468,45 @@ async function runSmoke(win) {
     if (overlayWindow && !overlayWindow.isDestroyed()) {
       const overlayImage = await overlayWindow.webContents.capturePage();
       fs.writeFileSync(path.join(outDir, 'overlay.png'), overlayImage.toPNG());
+      await overlayWindow.webContents.executeJavaScript(`(() => {
+        const buttons = Array.from({ length: 18 }, (_, i) => ({
+          pressed: [0, 4, 7, 9, 12, 15].includes(i),
+          value: i === 7 ? 0.72 : i === 6 ? 0.28 : 0
+        }));
+        const fake = {
+          id: 'HyperPad Virtual Controller (DEMO)',
+          index: 0,
+          connected: true,
+          mapping: 'standard',
+          axes: [0.64, -0.42, -0.25, 0.78],
+          buttons,
+          timestamp: performance.now()
+        };
+        navigator.getGamepads = () => [fake];
+      })()`);
+      await new Promise((resolve) => setTimeout(resolve, 450));
+      const overlayActive = await overlayWindow.webContents.capturePage();
+      fs.writeFileSync(path.join(outDir, 'overlay-active.png'), overlayActive.toPNG());
+
+      const scaleProbes = [];
+      for (const [file, scale] of [['overlay-s.png', 0.8], ['overlay-l.png', 1.25]]) {
+        overlayWindow.setBounds(overlayBounds(scale, 'br'));
+        const scaleProbe = await overlayWindow.webContents.executeJavaScript(
+          `(() => {
+            const ov = document.getElementById('ov');
+            ov.style.transform = 'scale(${scale})';
+            ov.classList.toggle('compact', ${scale <= 0.8});
+            const r = ov.getBoundingClientRect();
+            return { inner: [innerWidth, innerHeight], dpr: devicePixelRatio, rect: [r.width, r.height], computed: getComputedStyle(ov).transform };
+          })()`
+        );
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        const shot = await overlayWindow.webContents.capturePage();
+        fs.writeFileSync(path.join(outDir, file), shot.toPNG());
+        const size = shot.getSize();
+        scaleProbes.push({ file, scale, inner: scaleProbe.inner, dpr: scaleProbe.dpr, rect: scaleProbe.rect, computed: scaleProbe.computed, image: [size.width, size.height] });
+      }
+      fs.writeFileSync(path.join(outDir, 'overlay-scale-probe.json'), JSON.stringify(scaleProbes, null, 2));
       overlayWindow.close();
     }
 
@@ -559,7 +598,46 @@ async function runSmoke(win) {
     await new Promise((resolve) => setTimeout(resolve, 650));
     const galleryLive = await win.webContents.capturePage();
     fs.writeFileSync(path.join(outDir, 'gallery-live.png'), galleryLive.toPNG());
+
+    // Theme fidelity: the holo scene must follow the selected accent pair.
+    await win.webContents.executeJavaScript(
+      `(() => { document.documentElement.dataset.theme = 'ember'; return true; })()`
+    );
+    await new Promise((resolve) => setTimeout(resolve, 380));
+    const galleryLiveEmber = await win.webContents.capturePage();
+    fs.writeFileSync(path.join(outDir, 'gallery-live-ember.png'), galleryLiveEmber.toPNG());
+    await win.webContents.executeJavaScript(
+      `(() => { document.documentElement.dataset.theme = 'neon'; return true; })()`
+    );
+    await new Promise((resolve) => setTimeout(resolve, 120));
+
     const galleryProbe = await win.webContents.executeJavaScript(`window.__hpProbe()`);
+    const faceHitProbe = await win.webContents.executeJavaScript(
+      `(() => {
+        const nodes = Array.from(document.querySelectorAll('#padHost .pbtn.face'));
+        const faces = nodes.map((node) => {
+          const plate = node.querySelector('.face-plate');
+          const r = plate.getBoundingClientRect();
+          return { id: node.dataset.b, x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        });
+        const hitFace = (x, y) => {
+          const target = document.elementFromPoint(x, y);
+          return !!(target && target.closest && target.closest('.pbtn.face'));
+        };
+        const centers = faces.map((f) => ({ id: f.id, hitFace: hitFace(f.x, f.y) }));
+        const gaps = [];
+        for (let i = 0; i < faces.length; i++) {
+          for (let j = i + 1; j < faces.length; j++) {
+            gaps.push({
+              pair: faces[i].id + '-' + faces[j].id,
+              hitFace: hitFace((faces[i].x + faces[j].x) / 2, (faces[i].y + faces[j].y) / 2)
+            });
+          }
+        }
+        return { centers, gaps, safe: centers.every((c) => c.hitFace) && gaps.every((g) => !g.hitFace) };
+      })()`
+    );
+    fs.writeFileSync(path.join(outDir, 'face-hit-probe.json'), JSON.stringify(faceHitProbe, null, 2));
     await win.webContents.executeJavaScript(
       `(() => { document.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space', bubbles: true })); return true; })()`
     );
