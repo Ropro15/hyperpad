@@ -30,6 +30,8 @@ $deployAssets = Join-Path $stage 'site\_deploy\public'
 if (Test-Path $deployAssets) { Remove-Item $deployAssets -Recurse -Force }
 Get-ChildItem (Join-Path $stage 'site\assets') -Filter '*.zip' -ErrorAction SilentlyContinue | Remove-Item -Force
 
+$zipDir = Split-Path $zip -Parent
+if (-not (Test-Path $zipDir)) { New-Item -ItemType Directory -Path $zipDir -Force | Out-Null }
 if (Test-Path $zip) { Remove-Item $zip -Force }
 # bsdtar writes standard zip entries with forward slashes (Compress-Archive uses backslashes,
 # which unzip and GitHub Actions' Expand-Archive cannot read reliably).
