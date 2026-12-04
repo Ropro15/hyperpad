@@ -2,10 +2,11 @@ name: Release build
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/release.yml'
+    inputs:
+      tag:
+        description: 'Existing release tag to attach assets to'
+        required: true
+        default: 'v1.4.0'
 
 permissions:
   contents: write
@@ -15,46 +16,39 @@ jobs:
     name: Portable Windows build
     runs-on: windows-latest
     steps:
-      - name: Fetch source archive
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Path app -Force | Out-Null
-          Invoke-WebRequest -Uri "https://hyperpad-7m0bfi.freebuff.site/assets/HyperPad-1.4.0-source.zip?v=3" -OutFile HyperPad-1.4.0-source.zip
-          Expand-Archive -Path HyperPad-1.4.0-source.zip -DestinationPath app -Force
+      - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with:
           node-version: 20
 
       - name: Install dependencies
-        working-directory: app
-        shell: pwsh
         run: npm ci
 
       - name: Build portable exe
-        working-directory: app
-        shell: pwsh
         run: npm run dist
 
       - name: Package source archive
-        working-directory: app
         shell: pwsh
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/make_source_zip.ps1
 
       - name: Write checksums
-        working-directory: app
         shell: pwsh
         run: |
-          $exe = (Get-FileHash "dist/HyperPad-1.4.0.exe" -Algorithm SHA256).Hash.ToLower()
-          $zip = (Get-FileHash "dist/HyperPad-1.4.0-source.zip" -Algorithm SHA256).Hash.ToLower()
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $exe = "dist/HyperPad-$version.exe"
+          $zip = "dist/HyperPad-$version-source.zip"
+          $exeHash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+          $zipHash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
           @(
-            "$exe  HyperPad-1.4.0.exe",
-            "$zip  HyperPad-1.4.0-source.zip"
+            "$exeHash  HyperPad-$version.exe",
+            "$zipHash  HyperPad-$version-source.zip"
           ) | Set-Content -Path "dist/SHA256SUMS.txt" -Encoding ascii
 
-      - name: Attach assets to release
+      - name: Attach assets to the tagged release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release upload v1.4.0 "app/dist/HyperPad-1.4.0.exe" "app/dist/HyperPad-1.4.0-source.zip" "app/dist/SHA256SUMS.txt" --clobber --repo "${{ github.repository }}"
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          gh release upload "${{ inputs.tag }}" "dist/HyperPad-$version.exe" "dist/HyperPad-$version-source.zip" "dist/SHA256SUMS.txt" --clobber --repo "${{ github.repository }}"

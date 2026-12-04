@@ -49,7 +49,7 @@ The app is Electron 31 with context isolation on, no renderer Node access, and a
 npm run smoke
 ```
 
-Launches the real app, drives every tab, captures screenshots into `smoke/`, exercises the HID output families and verifies that the lightbar animation keeps ticking while the window is minimised. It prints a `SMOKE_RESULT` JSON block with console errors, probe counts, HID steps and tick/write counters.
+Launches the real app, drives every tab, captures screenshots into `smoke/`, attempts HID output when a controller is connected, and verifies that the lightbar animation keeps ticking while the window is minimised. It prints a `SMOKE_RESULT` JSON block with console errors, probe counts, HID steps and tick/write counters.
 
 ## Notes
 
