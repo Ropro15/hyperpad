@@ -6,7 +6,11 @@ on:
       tag:
         description: 'Existing release tag to attach assets to'
         required: true
-        default: 'v1.4.0'
+        default: 'v1.5.0'
+      source_url:
+        description: 'Optional source zip URL to overlay before building'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -17,6 +21,16 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Overlay source archive
+        if: ${{ inputs.source_url != '' }}
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "${{ inputs.source_url }}" -OutFile "$env:RUNNER_TEMP\\hyperpad-source.zip"
+          Expand-Archive -Path "$env:RUNNER_TEMP\\hyperpad-source.zip" -DestinationPath "$env:RUNNER_TEMP\\hyperpad-source" -Force
+          Get-ChildItem "$env:RUNNER_TEMP\\hyperpad-source" -Force | ForEach-Object {
+            Copy-Item $_.FullName -Destination $env:GITHUB_WORKSPACE -Recurse -Force
+          }
 
       - uses: actions/setup-node@v4
         with:
