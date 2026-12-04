@@ -1,0 +1,42 @@
+name: Refresh source archive
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/refresh-source.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    name: Repackage source from the repo
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Package source archive
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/make_source_zip.ps1
+
+      - name: Refresh checksums
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v1.4.0 -p SHA256SUMS.txt -O SHA256SUMS.txt --clobber
+          $zipHash = (Get-FileHash "dist/HyperPad-1.4.0-source.zip" -Algorithm SHA256).Hash.ToLower()
+          $lines = Get-Content SHA256SUMS.txt | Where-Object { $_ -notmatch 'HyperPad-1\.4\.0-source\.zip' }
+          $lines += "$zipHash  HyperPad-1.4.0-source.zip"
+          $lines | Set-Content -Path "dist/SHA256SUMS.txt" -Encoding ascii
+
+      - name: Upload refreshed assets
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload v1.4.0 "dist/HyperPad-1.4.0-source.zip" "dist/SHA256SUMS.txt" --clobber --repo "${{ github.repository }}"
