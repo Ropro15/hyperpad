@@ -1,0 +1,47 @@
+name: Sync source
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/sync-source.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    name: Sync full source into the repo
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Download source archive
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path "$env:RUNNER_TEMP\src" -Force | Out-Null
+          Invoke-WebRequest -Uri "https://hyperpad-7m0bfi.freebuff.site/assets/HyperPad-1.4.0-source.zip?v=3" -OutFile "$env:RUNNER_TEMP\source.zip"
+          Expand-Archive -Path "$env:RUNNER_TEMP\source.zip" -DestinationPath "$env:RUNNER_TEMP\src" -Force
+
+      - name: Copy source into the repository
+        shell: pwsh
+        run: |
+          Get-ChildItem "$env:RUNNER_TEMP\src" -Force | ForEach-Object {
+            Copy-Item $_.FullName -Destination $env:GITHUB_WORKSPACE -Recurse -Force
+          }
+
+      - name: Commit and push
+        shell: pwsh
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if (git diff --cached --quiet) {
+            Write-Output "No changes to sync"
+            exit 0
+          }
+          git commit -m "Sync the full HyperPad 1.4.0 source"
+          git push origin HEAD:main
