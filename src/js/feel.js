@@ -57,7 +57,7 @@
     F('response', 'axisY', 'Y axis scale', 1, 0.6, 1.4, 0.01, { unit: '×' }),
     F('response', 'circleLock', 'Circle lock', 0.1, 0, 0.8, 0.01),
     T('response', 'deadbandSnap', 'Deadband snap', true),
-    T('response', 'rawPass', 'Raw pass-through', false),
+    T('response', 'rawPass', 'Raw response', false),
     F('response', 'master', 'Stick master', 1, 0, 1.5, 0.01, { unit: '%' }),
 
     /* ---------------------------------------------------------- dynamics */
@@ -121,9 +121,9 @@
     F('triggers', 'trigWall', 'Trigger wall', 0.3, 0, 0.8, 0.01),
     F('triggers', 'trigTravel', 'Trigger travel', 1, 0.3, 1, 0.01, { unit: '%' }),
     F('triggers', 'trigCross', 'Trigger crossfade', 0.2, 0, 0.8, 0.01),
-    F('triggers', 'trigBuzz', 'Buzz intensity (preview)', 0.4, 0, 1, 0.01),
-    F('triggers', 'trigBuzzFreq', 'Buzz rate (preview)', 30, 5, 80, 1, { unit: 'Hz' }),
-    T('triggers', 'trigHaptic', 'Trigger buzz preview', true),
+    F('triggers', 'trigBuzz', 'Trigger buzz strength', 0.4, 0, 1, 0.01),
+    F('triggers', 'trigBuzzFreq', 'Trigger buzz rate', 30, 5, 80, 1, { unit: 'Hz' }),
+    T('triggers', 'trigHaptic', 'Trigger buzz haptics', true),
     F('triggers', 'trigAsym', 'Left / right asymmetry', 0, -0.4, 0.4, 0.01),
 
     /* ---------------------------------------------------------- feedback */
@@ -144,7 +144,7 @@
     F('feedback', 'lightPulse', 'Light pulse', 0.5, 0, 1, 0.01),
     T('feedback', 'hapticPress', 'Haptic on press', false),
     F('feedback', 'trail', 'Stick trail', 14, 2, 18, 1, { unit: ' pts' }),
-    F('feedback', 'ghostOpacity', 'Ghost opacity', 0.5, 0.05, 1, 0.01),
+    F('feedback', 'ghostOpacity', 'Ghost / trail opacity', 0.5, 0.05, 1, 0.01),
     F('feedback', 'pressGlow', 'Press glow', 0.6, 0, 1, 0.01),
     T('feedback', 'autoProfile', 'Auto-save profile', true)
   ];
@@ -153,8 +153,159 @@
     throw new Error('FEEL ENGINE field count is ' + FIELDS.length);
   }
 
+  /* Plain-language help for the inspector, plus every surface a point drives.
+     Keeping this beside the engine means the lab can explain itself without
+     duplicating field names in the UI. */
+  const FIELD_HELP = {
+    innerDead: 'Ignore stick travel inside this radius before shaping begins.',
+    outerDead: 'Reach full output before the physical rim of travel.',
+    deadShape: 'Radial keeps a circle; axial treats X and Y separately; hybrid blends both.',
+    antiDead: 'Raise the response floor after the deadzone so tiny live inputs carry.',
+    softDead: 'Ease the first part of travel instead of jumping off the line.',
+    curveMode: 'Choose the curve family: pure power, S-blend or dynamic blend.',
+    expo: 'Curve strength. Above 1 calms the centre; below 1 lifts it.',
+    drive: 'Output multiplier applied before the final caps.',
+    sCurve: 'Blend between linear, power and smoothstep response.',
+    precision: 'Width of the extra-damped precision zone near centre.',
+    precisionDamp: 'How strongly the precision zone holds back output.',
+    microGain: 'Boost or cut only the smallest movements inside the micro window.',
+    outCap: 'Hard ceiling on stick output; lower it for slower games.',
+    diagGain: 'Extra output on diagonals to square up corners.',
+    axisX: 'Scale horizontal stick travel independently.',
+    axisY: 'Scale vertical stick travel independently.',
+    circleLock: 'Pull near-full deflection toward a perfect circular edge.',
+    deadbandSnap: 'ON cuts hard at the deadzone rim; OFF adds hysteresis so the rim cannot chatter.',
+    rawPass: 'Skip the deadzone, curve and response multipliers. Dynamics and master still apply.',
+    master: 'Final output level for both sticks.',
+    smooth: 'Low-pass smoothing that steadies jitter at the cost of immediacy.',
+    predict: 'Lean the output into measured stick velocity.',
+    accel: 'Cap how fast the internal velocity can build.',
+    friction: 'Damp internal velocity while the stick is moving.',
+    returnDamp: 'How aggressively the output settles when you let go.',
+    rampIn: 'Limit the initial attack when moving away from centre.',
+    rampOut: 'Limit how quickly the output falls on release.',
+    maxDelta: 'Maximum change in output per frame.',
+    slewX: 'Per-frame movement cap on the horizontal axis.',
+    slewY: 'Per-frame movement cap on the vertical axis.',
+    spring: 'Spring pull toward the raw target.',
+    inertia: 'Carry measured velocity through the filter for extra weight.',
+    overshoot: 'Let the output pass the target for a looser, bouncier feel.',
+    settle: 'Snap the final few percent to the target.',
+    jitterGate: 'Ignore sub-pixel frame-to-frame movement.',
+    noiseFloor: 'Force tiny output magnitudes to true zero.',
+    holdTime: 'Hold the previous position briefly before a new move starts.',
+    releaseTime: 'Wait at reduced output before fully returning to centre.',
+    microDelay: 'Delay only tiny corrections, never large moves.',
+    rateLimit: 'Cap output to a symmetric range for slower games.',
+    aimZone: 'Second precision band layered on top of the response.',
+    aimDamp: 'Strength of the aim-zone damping.',
+    flickBoost: 'Add output while a fast flick is detected.',
+    flickThreshold: 'Stick speed needed to trigger a flick.',
+    trackDamp: 'Damp slow tracking motion to reduce shimmer.',
+    tremor: 'Freeze magnitudes that only change by tiny amounts.',
+    snapX: 'Pull near-horizontal lines onto the X axis.',
+    snapY: 'Pull near-vertical lines onto the Y axis.',
+    diagLock: 'Magnetize angles close to 45 degree diagonals.',
+    cardinal: 'Pull angles toward the nearest cardinal direction.',
+    sticky: 'Keep output at zero until the stick clearly leaves centre.',
+    deadStop: 'Stop the output hard once it lands close to centre.',
+    microWindow: 'Width of the micro-adjustment band.',
+    microCurve: 'Curve applied inside the micro window.',
+    flickWindow: 'How long a detected flick keeps boosting.',
+    flickDecay: 'How quickly the flick boost fades.',
+    aimBias: 'Nudge the output angle left or right for aim correction.',
+    targetSize: 'Slow the approach when the target is near centre.',
+    follow: 'How tightly the filter follows the raw target.',
+    stability: 'Extra smoothing weight for steady tracking.',
+    trigDead: 'Ignore trigger travel before the digital press begins.',
+    trigCurve: 'Trigger response curve exponent.',
+    trigDrive: 'Trigger output multiplier before the cap.',
+    trigCap: 'Maximum trigger value the shape can output.',
+    trigSmooth: 'Smooth the trigger press over time.',
+    hairL: 'Enable a hair-trigger wall on L2.',
+    hairR: 'Enable a hair-trigger wall on R2.',
+    hairPoint: 'Where the hair-trigger wall bites.',
+    dualPoint: 'Point where the second trigger stage engages.',
+    dualHold: 'How long the trigger must stay past the stage point.',
+    trigRelease: 'Extra time the trigger takes to fall back.',
+    trigZone: 'Scale the force ramp around the bite point.',
+    trigBite: 'Soften the first part of trigger force.',
+    trigWall: 'Blend toward a firm wall after the bite.',
+    trigTravel: 'Limit total physical travel represented.',
+    trigCross: 'Bleed the other trigger into this one.',
+    trigBuzz: 'Strength of the trigger buzz preview and haptic pulse.',
+    trigBuzzFreq: 'Trigger buzz pulses per second.',
+    trigHaptic: 'Run the trigger buzz while a shaped trigger is held.',
+    trigAsym: 'Offset left and right trigger response.',
+    turboGain: 'Blend a continuous hold into auto-fire; 100% uses the full pulse.',
+    turboRate: 'Face-button pulses per second.',
+    turboDuty: 'Portion of each turbo cycle the button is down.',
+    holdToggle: 'Tap a face button to latch it until tapped again.',
+    repeatDelay: 'D-pad hold time before repeat begins.',
+    repeatRate: 'D-pad repeat speed.',
+    dpadAssist: 'Add a small left-stick nudge from the D-pad.',
+    invertFace: 'Swap A/B and X/Y.',
+    bumperSwap: 'Swap LB/RB.',
+    triggerMirror: 'Swap L2 and R2 values.',
+    rumbleGain: 'Motor strength for press and trigger haptics.',
+    rumbleFreq: 'Balance between the heavy and light motors.',
+    lightReactive: 'Drive the lightbar from stick energy while FEEL is open. Stop any animated light mode first.',
+    lightGain: 'Lightbar brightness ceiling.',
+    lightPulse: 'Amount of energy pulse in the lightbar.',
+    hapticPress: 'Rumble when a button edge reaches the shaped output.',
+    trail: 'Number of points in the Live Pad stick trail.',
+    ghostOpacity: 'Opacity of the stick ghost trail and the macro ghost.',
+    pressGlow: 'Glow intensity on pressed buttons.',
+    autoProfile: 'Persist every tweak to the active profile automatically.'
+  };
+
+  const GROUP_TARGETS = {
+    response: ['STICKS', 'LIVE', 'OVERLAY'],
+    dynamics: ['STICKS', 'LIVE', 'OVERLAY'],
+    aim: ['STICKS', 'AIM'],
+    triggers: ['TRIGGERS', 'LIVE', 'OVERLAY'],
+    feedback: ['BUTTONS', 'LIVE', 'OVERLAY']
+  };
+  const SPECIAL_TARGETS = {
+    trigHaptic: ['TRIGGERS', 'HAPTICS'],
+    rumbleGain: ['DUALSENSE', 'HAPTICS'],
+    rumbleFreq: ['DUALSENSE', 'HAPTICS'],
+    hapticPress: ['DUALSENSE', 'HAPTICS'],
+    lightReactive: ['DUALSENSE', 'LIGHTBAR'],
+    lightGain: ['DUALSENSE', 'LIGHTBAR'],
+    lightPulse: ['DUALSENSE', 'LIGHTBAR'],
+    trail: ['LIVE PAD', 'BENCH'],
+    ghostOpacity: ['LIVE PAD', 'BENCH'],
+    pressGlow: ['LIVE PAD', 'BENCH'],
+    autoProfile: ['PROFILE']
+  };
+  const FIELD_REQUIRES = {
+    hairPoint: 'Hair trigger L2/R2 ON',
+    turboRate: 'Turbo blend > 0',
+    turboDuty: 'Turbo blend > 0',
+    repeatDelay: 'D-pad held',
+    repeatRate: 'D-pad held',
+    trigHaptic: 'DualSense HID for rumble',
+    rumbleGain: 'DualSense HID',
+    rumbleFreq: 'DualSense HID',
+    hapticPress: 'DualSense HID',
+    lightReactive: 'DualSense HID · FEEL tab · light loop stopped',
+    lightGain: 'DualSense HID · reactive light on',
+    lightPulse: 'DualSense HID · reactive light on'
+  };
+
+  for (const f of FIELDS) {
+    f.desc = FIELD_HELP[f.key] || '';
+    f.targets = SPECIAL_TARGETS[f.key] || GROUP_TARGETS[f.group] || ['LIVE'];
+    f.requires = FIELD_REQUIRES[f.key] || '';
+  }
+  if (Object.keys(FIELD_HELP).length !== FIELDS.length || FIELDS.some((f) => !f.desc)) {
+    throw new Error('FEEL ENGINE help count is ' + Object.keys(FIELD_HELP).length + ' for ' + FIELDS.length + ' fields');
+  }
+
   HP.FEEL_GROUPS = GROUPS;
   HP.FEEL_FIELDS = FIELDS;
+  HP.FEEL_HELP = FIELD_HELP;
 
   HP.defaultFeel = function () {
     const out = { enabled: true, preset: 'balanced' };
@@ -438,21 +589,28 @@
     let ny = sy;
     const rawMag = hypot(sx, sy);
 
-    if (bool(f, 'deadbandSnap', true) && rawMag <= dz) {
+    // A hard snap cuts at the rim. Turning it off keeps a small release band:
+    // the stick has to fall below 80% of the deadzone before the centre re-arms.
+    const snap = bool(f, 'deadbandSnap', true);
+    const exitDz = dz * 0.8;
+    if (rawMag > dz) st.dzOut = true;
+    else if (rawMag < exitDz) st.dzOut = false;
+    if (snap ? rawMag <= dz : rawMag < exitDz) {
       st.lastMag = 0;
       return { x: 0, y: 0 };
     }
+    const activeDz = !snap && st.dzOut ? exitDz : dz;
 
     if (deadShape === 'axial') {
-      nx = Math.sign(sx) * Math.max(0, Math.abs(sx) - dz) / Math.max(0.001, 1 - dz);
-      ny = Math.sign(sy) * Math.max(0, Math.abs(sy) - dz) / Math.max(0.001, 1 - dz);
+      nx = Math.sign(sx) * Math.max(0, Math.abs(sx) - activeDz) / Math.max(0.001, 1 - activeDz);
+      ny = Math.sign(sy) * Math.max(0, Math.abs(sy) - activeDz) / Math.max(0.001, 1 - activeDz);
     } else {
-      const norm = rawMag <= dz ? 0 : (rawMag - dz) / Math.max(0.001, 1 - dz);
+      const norm = rawMag <= activeDz ? 0 : (rawMag - activeDz) / Math.max(0.001, 1 - activeDz);
       nx = rawMag > 0 ? (sx / rawMag) * norm : 0;
       ny = rawMag > 0 ? (sy / rawMag) * norm : 0;
       if (deadShape === 'hybrid') {
-        const ax = Math.sign(sx) * Math.max(0, Math.abs(sx) - dz) / Math.max(0.001, 1 - dz);
-        const ay = Math.sign(sy) * Math.max(0, Math.abs(sy) - dz) / Math.max(0.001, 1 - dz);
+        const ax = Math.sign(sx) * Math.max(0, Math.abs(sx) - activeDz) / Math.max(0.001, 1 - activeDz);
+        const ay = Math.sign(sy) * Math.max(0, Math.abs(sy) - activeDz) / Math.max(0.001, 1 - activeDz);
         nx = nx * 0.55 + ax * 0.45;
         ny = ny * 0.55 + ay * 0.45;
       }
@@ -786,7 +944,6 @@
     const bite = clamp(num(f, 'trigBite', 0.2), 0, 0.8);
     const wall = clamp(num(f, 'trigWall', 0.3), 0, 0.9);
     const travel = clamp(num(f, 'trigTravel', 1), 0.2, 1);
-    const cross = clamp(num(f, 'trigCross', 0.2), 0, 0.9);
     const asym = clamp(num(f, 'trigAsym', 0), -0.5, 0.5);
     let n = clamp((v - dead) / Math.max(0.001, 1 - dead), 0, 1);
     n = Math.pow(n, curve) * drive;
@@ -821,9 +978,6 @@
     if (side === 'right') n *= 1 + asym;
     else n *= 1 - asym;
     n = Math.min(cap, n);
-
-    // Trigger crossfade pulls a little of the other trigger into this one.
-    if (cross > 0 && st.other != null) n = n * (1 - cross) + st.other * cross;
 
     return clamp(n, 0, 1);
   }
@@ -868,11 +1022,19 @@
       bs.prev = b.pressed;
 
       if (holdToggle && face.includes(i) && edge) bs.toggle = !bs.toggle;
-      if (holdToggle && face.includes(i)) b.pressed = bs.toggle;
+      if (holdToggle && face.includes(i)) {
+        // A latched press has to carry a full analog value too; otherwise the
+        // Live Pad lights the button while every value reader still sees 0.
+        b.pressed = bs.toggle;
+        b.value = bs.toggle ? 1 : 0;
+      }
 
       if (turboGain > 0 && face.includes(i) && b.pressed) {
         const phase = (t * turboRate) % 1;
-        const pulse = phase < turboDuty;
+        // A partial blend stretches the on-window toward a continuous hold;
+        // 100% leaves the selected duty cycle untouched.
+        const blendDuty = 1 - turboGain * (1 - turboDuty);
+        const pulse = phase < blendDuty;
         b.pressed = pulse;
         b.value = pulse ? 1 : 0;
       }
@@ -882,7 +1044,9 @@
           bs.next = now + repeatDelay * 1000;
         } else if (now >= bs.next) {
           const phase = ((now / 1000) * repeatRate) % 1;
-          if (phase < turboDuty) {
+          // D-pad repeat has its own duty window; turbo duty belongs to face
+          // buttons and must not silently stretch or clip direction repeats.
+          if (phase < 0.7) {
             b.value = Math.max(b.value, 0.8);
           } else {
             b.pressed = false;
@@ -892,16 +1056,18 @@
       }
     }
 
-    // Trigger crossfade needs both values; shape them together.
+    // Trigger crossfade needs both values; shape them together so the bleed is
+    // symmetric and uses the current frame instead of last frame's value.
     fs.triggers = fs.triggers || {};
     const t6 = triggerCurve(out[6].value, f, 'left', (fs.triggers.left = fs.triggers.left || {}), dt);
     const t7 = triggerCurve(out[7].value, f, 'right', (fs.triggers.right = fs.triggers.right || {}), dt);
-    fs.triggers.left.other = t7;
-    fs.triggers.right.other = t6;
-    out[6].value = t6;
-    out[7].value = t7;
-    out[6].pressed = t6 > 0.25;
-    out[7].pressed = t7 > 0.25;
+    const cross = clamp(num(f, 'trigCross', 0.2), 0, 0.9);
+    const cross6 = cross > 0 ? t6 * (1 - cross) + t7 * cross : t6;
+    const cross7 = cross > 0 ? t7 * (1 - cross) + t6 * cross : t7;
+    out[6].value = cross6;
+    out[7].value = cross7;
+    out[6].pressed = cross6 > 0.25;
+    out[7].pressed = cross7 > 0.25;
 
     // D-pad assist adds a small diagonal to the left stick when a direction is held.
     const assist = clamp(num(f, 'dpadAssist', 0.2), 0, 1);
@@ -916,16 +1082,23 @@
     return out;
   }
 
-  function metaFor(f) {
+  function metaFor(f, buttons) {
+    const list = buttons || [];
     return {
       trail: Math.round(clamp(num(f, 'trail', 14), 2, 18)),
       ghostOpacity: clamp(num(f, 'ghostOpacity', 0.5), 0.05, 1),
       pressGlow: clamp(num(f, 'pressGlow', 0.6), 0, 1),
-      lightReactive: bool(f, 'lightReactive', true),
+      lightReactive: bool(f, 'lightReactive', false),
       lightGain: clamp(num(f, 'lightGain', 2), 0, 3),
       lightPulse: clamp(num(f, 'lightPulse', 0.5), 0, 1),
       trigBuzz: clamp(num(f, 'trigBuzz', 0.4), 0, 1),
-      trigBuzzFreq: clamp(num(f, 'trigBuzzFreq', 30), 1, 120)
+      trigBuzzFreq: clamp(num(f, 'trigBuzzFreq', 30), 1, 120),
+      trigHaptic: bool(f, 'trigHaptic', true),
+      trigL: clamp(Number(list[6] && list[6].value) || 0, 0, 1),
+      trigR: clamp(Number(list[7] && list[7].value) || 0, 0, 1),
+      hapticPress: bool(f, 'hapticPress', false),
+      rumbleGain: clamp(num(f, 'rumbleGain', 0.8), 0, 1),
+      rumbleFreq: clamp(num(f, 'rumbleFreq', 0.5), 0, 1)
     };
   }
 
@@ -952,7 +1125,7 @@
       left.mag = Math.min(1, hypot(left.x, left.y));
     }
 
-    const meta = metaFor(f);
+    const meta = metaFor(f, buttons);
     return {
       buttons,
       sticks: {

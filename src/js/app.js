@@ -77,6 +77,28 @@
     overlayOn: false,
     feelBypass: false,
     feelGroup: 'response',
+    feelInspect: 'innerDead',
+    feelSearch: '',
+    feelBench: {
+      running: true,
+      source: 'auto',
+      pattern: 'orbit',
+      t: 0,
+      left: { x: 0, y: 0 },
+      right: { x: 0, y: 0 },
+      triggers: [0, 0],
+      buttons: Array.from({ length: 18 }, () => false),
+      fs: {},
+      out: null,
+      trailL: [],
+      trailR: [],
+      history: [],
+      slew: 0,
+      prevOut: 0,
+      hapticFlash: 0,
+      lastDraw: 0,
+      lastDom: 0
+    },
     overlayScale: 1,
     overlayPos: 'br',
     overlayOpacity: 1,
@@ -89,7 +111,6 @@
     lbTimer: null,
     lbTicks: 0,
     feelFbAt: 0,
-    feelBuzzTimer: null,
     minimized: false,
     frameTimes: [],
     frames: 0,
@@ -98,7 +119,7 @@
     lastChrome: 0
   };
 
-  const ui = { tune: {}, ghost: [], virtual: [], tests: new Map() };
+  const ui = { tune: {}, ghost: [], virtual: [], tests: new Map(), bench: null };
 
   const FEEL_LAB_NAME = 'FEEL LAB';
 
@@ -478,7 +499,6 @@
 
     if (!feelOn()) return base;
     const shaped = HP.applyFeel(base, feelNorm, feelState, state.lastFeelDt || 16.7);
-    state.lastFeelDt = 16.7;
     return Object.assign(base, shaped, { meta: shaped.meta });
   }
 
@@ -527,6 +547,12 @@
         rebuildPadLabels();
       }
 
+      // Pad identity changed: re-evaluate anything gated on a live controller,
+      // including the FEEL bench's Live source button.
+      if (ui.bench) {
+        syncFeelBenchControls();
+        syncStatusbar();
+      }
       syncEmptyState();
       updateDevicePanel();
       updateRumbleStatus();
@@ -3266,6 +3292,7 @@
   /* ============================================================ */
 
   function switchTab(tab) {
+    const previousTab = state.tab;
     state.tab = tab;
     $$('.nav-item[data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
     $$('.panel').forEach((p) => p.classList.toggle('active', p.dataset.panel === tab));
@@ -3291,6 +3318,24 @@
       drawTriggerPreview();
       drawTriggerLab();
     }
+
+    // A reactive FEEL lightbar owns the pad only while FEEL is open. When you
+    // leave the tab without another light loop running, put the saved solid
+    // colour back instead of leaving the last stick hue stuck on the pad.
+    if (previousTab === 'feel' && tab !== 'feel' && feelOn() && feel.lightReactive) {
+      if (!state.lbTimer && HP.hid.info().connected && $('#lbMode')) {
+        const savedMode = $('#lbMode').value;
+        if (savedMode === 'solid') {
+          HP.hid.setLight(hexToRgb(state.light.color), state.light.brightness).catch(() => {});
+        } else if (savedMode === 'off') {
+          // Reactive light must not leave the pad glowing when the saved mode
+          // is Off; turning it off is the correct restore, not a skipped write.
+          HP.hid.setLight([0, 0, 0], 0).catch(() => {});
+        } else {
+          void applyLightbar();
+        }
+      }
+    }
   }
 
   function syncStatusbar() {
@@ -3298,17 +3343,23 @@
     if (!st) return;
     const pad = state.pad;
     const live = !!pad;
+    const benchLive = state.tab === 'feel' && !!state.feelBench.running;
     const hid = HP.hid.info();
 
     document.body.classList.toggle('is-live', live);
-    st.textContent = state.demo ? 'DEMO LINK' : live ? 'LINK ACTIVE' : 'STANDBY';
+    document.body.classList.toggle('bench-live', !live && benchLive);
+    st.textContent = state.demo ? 'DEMO LINK' : live ? 'LINK ACTIVE' : benchLive ? 'BENCH LIVE' : 'STANDBY';
     const hint = $('#sbHint');
     if (hint) {
       hint.textContent = live
         ? state.demo
           ? 'Synthetic pad driving the surface'
           : 'Live telemetry streaming from controller'
-        : 'Connect a controller to begin';
+        : benchLive
+          ? state.feelBench.source === 'pad'
+            ? 'Live controller driving the FEEL bench'
+            : 'Signal bench is driving the FEEL lab'
+          : 'Connect a controller to begin';
     }
 
     const padEl = $('#sbPad');
@@ -4303,6 +4354,7 @@
     const shown = state.viewMode === 'tuned' ? state.view : state.raw;
     HP.updatePad($('#padHost'), shown);
     feelFeedback(now);
+    if (state.tab === 'feel') tickFeelBench(now, dt);
 
     // Button edges, stats and lab collection
     for (let i = 0; i < 18; i++) {
@@ -4322,13 +4374,11 @@
     if (pad) {
       const left = state.raw.sticks.left;
       const right = state.raw.sticks.right;
-      const prevKey = state.rate.lastKey;
       state.stats.travel += (Math.hypot(left.x, left.y) + Math.hypot(right.x, right.y)) * (dt / 16.7);
       sampleRate(now);
       if (state.tab === 'lab') updateTriggerLab();
       if (state.drift.active) sampleDrift(now);
       if (state.cal.active) sampleCalibration(now);
-      void prevKey;
     }
 
     // periodic UI refresh
@@ -4446,12 +4496,12 @@
     const groups = $('#feelGroups');
     groups.innerHTML = HP.FEEL_GROUPS.map((g) => {
       const count = HP.FEEL_FIELDS.filter((f) => f.group === g.id).length;
-      return `<button class="feel-group" data-feelgroup="${g.id}" title="${escapeHtml(g.hint)}">${g.name}<small>${count}</small></button>`;
+      return `<button class="feel-group" data-feelgroup="${g.id}" aria-pressed="false" title="${escapeHtml(g.hint)}">${g.name}<small>${count}</small></button>`;
     }).join('');
 
     const map = $('#feelMap');
     map.innerHTML = HP.FEEL_FIELDS.map(
-      (f) => `<i role="button" tabindex="0" data-key="${f.key}" data-group="${f.group}" aria-label="${escapeHtml(f.n + '. ' + f.label)}" title="${escapeHtml(f.n + '. ' + f.label)}"></i>`
+      (f) => `<i role="button" tabindex="-1" data-key="${f.key}" data-group="${f.group}" aria-label="${escapeHtml(f.n + '. ' + f.label)}" title="${escapeHtml(f.n + '. ' + f.label + ' — ' + f.desc)}"></i>`
     ).join('');
 
     grid.innerHTML = HP.FEEL_FIELDS.map((f) => {
@@ -4467,7 +4517,7 @@
         control = `<input type="range" aria-label="${label}" data-fkey="${f.key}" min="${f.min}" max="${f.max}" step="${f.step}" value="${feel[f.key]}" />`;
       }
       const groupHint = (HP.FEEL_GROUPS.find((g) => g.id === f.group) || {}).hint || '';
-      return `<div class="feel-row" data-key="${f.key}" data-group="${f.group}" title="${escapeHtml(f.label)} — ${escapeHtml(groupHint)}" ${f.group === state.feelGroup ? '' : 'hidden'}>
+      return `<div class="feel-row" data-key="${f.key}" data-group="${f.group}" title="${escapeHtml(f.label)} — ${escapeHtml(f.desc || groupHint)}" ${f.group === state.feelGroup ? '' : 'hidden'}>
         <div class="feel-row-top">
           <span class="feel-num">${String(f.n).padStart(2, '0')}</span>
           <span class="feel-label">${escapeHtml(f.label)}</span>
@@ -4480,10 +4530,64 @@
     syncFeelUI();
   }
 
+  function feelGroupName(id) {
+    const g = HP.FEEL_GROUPS.find((item) => item.id === id);
+    return g ? g.name.toUpperCase() : String(id || '').toUpperCase();
+  }
+
+  function feelMatches(f, query) {
+    if (!query) return true;
+    return `${f.n} ${f.label} ${f.key} ${f.desc} ${f.group} ${(f.targets || []).join(' ')}`
+      .toLowerCase()
+      .includes(query);
+  }
+
+  function renderFeelInspector() {
+    const f = feelField(state.feelInspect) || HP.FEEL_FIELDS[0];
+    if (!f) return;
+    const num = $('#feelInspectNum');
+    const label = $('#feelInspectLabel');
+    const group = $('#feelInspectGroup');
+    const desc = $('#feelInspectDesc');
+    const tags = $('#feelInspectTags');
+    const value = $('#feelInspectValue');
+    if (num) num.textContent = String(f.n).padStart(2, '0');
+    if (label) label.textContent = f.label;
+    if (group) group.textContent = feelGroupName(f.group);
+    if (desc) desc.textContent = f.desc || '';
+    if (value) value.textContent = feelValueText(f, feel[f.key]);
+    if (tags) {
+      const list = (f.targets || ['LIVE']).slice();
+      if (f.requires) list.push(f.requires);
+      tags.innerHTML = list
+        .map((tag, i) => `<i class="${i === 0 ? 'hot' : ''}">${escapeHtml(tag)}</i>`)
+        .join('');
+    }
+    const reset = $('#feelInspectReset');
+    if (reset) reset.title = `Restore ${f.label} to ${feelValueText(f, f.def)}`;
+  }
+
+  function selectFeelField(key, scroll) {
+    const f = feelField(key);
+    if (!f) return;
+    state.feelInspect = key;
+    if (!state.feelSearch) state.feelGroup = f.group;
+    syncFeelUI();
+    if (scroll) {
+      const row = $(`#feelGrid .feel-row[data-key="${f.key}"]`);
+      if (row) {
+        row.classList.add('flash');
+        row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        setTimeout(() => row.classList.remove('flash'), 900);
+      }
+    }
+  }
+
   function syncFeelUI() {
     const grid = $('#feelGrid');
     if (!grid) return;
     const active = HP.feelActive(feel);
+    const query = (state.feelSearch || '').trim().toLowerCase();
 
     if ($('#feelEnabled')) $('#feelEnabled').checked = !!feel.enabled;
     if ($('#feelBypass')) $('#feelBypass').checked = !!state.feelBypass;
@@ -4500,13 +4604,18 @@
     }
 
     $$('#feelGroups .feel-group').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.feelgroup === state.feelGroup);
+      const active = !query && btn.dataset.feelgroup === state.feelGroup;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
     });
+    const groupName = $('#feelGroupName');
+    if (groupName) groupName.textContent = feelGroupName(state.feelGroup);
 
     $$('#feelGrid .feel-row').forEach((row) => {
       const f = feelField(row.dataset.key);
       if (!f) return;
-      row.hidden = f.group !== state.feelGroup;
+      const matches = feelMatches(f, query);
+      row.hidden = query ? !matches : f.group !== state.feelGroup;
       if (row.hidden) return;
       const values = row.querySelectorAll('[data-fkey]');
       values.forEach((input) => {
@@ -4521,6 +4630,7 @@
           ? Math.abs(Number(feel[f.key]) - f.def) > 0.0001
           : feel[f.key] !== f.def;
       row.classList.toggle('tuned', tuned);
+      row.classList.toggle('selected', f.key === state.feelInspect);
     });
 
     $$('#feelMap i').forEach((dot) => {
@@ -4530,9 +4640,25 @@
         f.type === 'range'
           ? Math.abs(Number(feel[f.key]) - f.def) > 0.0001
           : feel[f.key] !== f.def;
+      const matches = feelMatches(f, query);
       dot.classList.toggle('on', tuned);
-      dot.classList.toggle('sel', f.group === state.feelGroup);
+      dot.classList.toggle('sel', !query && f.group === state.feelGroup);
+      dot.classList.toggle('dim', !!query && !matches);
+      // Roving tabindex: the map is one tab stop, not one hundred. Arrow keys
+      // and the row controls still reach every point.
+      dot.tabIndex = f.key === state.feelInspect ? 0 : -1;
     });
+
+    const matches = query ? HP.FEEL_FIELDS.filter((f) => feelMatches(f, query)).length : HP.FEEL_FIELDS.filter((f) => f.group === state.feelGroup).length;
+    if ($('#feelSearchCount')) $('#feelSearchCount').textContent = String(matches);
+    if ($('#feelSearchClear')) $('#feelSearchClear').hidden = !query;
+    if ($('#feelMapNote')) {
+      $('#feelMapNote').textContent = query
+        ? `${matches} of 100 points match “${state.feelSearch.trim()}”. Clear the search to return to groups.`
+        : 'One dot per parameter. Click a dot to inspect it; filled dots are tuned.';
+    }
+    renderFeelInspector();
+    if (ui.bench) syncFeelBenchControls();
   }
 
   function commitFeel(force) {
@@ -4551,6 +4677,7 @@
     feel = HP.feelPreset(id);
     feel.enabled = true;
     commitFeel(true);
+    resetFeelBench(false);
     const p = HP.FEEL_PRESETS[id];
     toast(`${TAB_META.feel.name} preset: ${p.name}`);
   }
@@ -4558,17 +4685,13 @@
   function randomizeFeel() {
     for (const f of HP.FEEL_FIELDS) {
       if (f.key === 'master') continue;
-      if (f.type === 'toggle') feel[f.key] = Math.random() < 0.5;
-      else if (f.type === 'select') feel[f.key] = f.options[Math.floor(Math.random() * f.options.length)];
-      else {
-        const raw = f.min + Math.random() * (f.max - f.min);
-        feel[f.key] = Math.round(raw / f.step) * f.step;
-      }
+      feel[f.key] = randomFeelValue(f);
     }
     feel.master = 0.85 + Math.random() * 0.45;
     feel.preset = 'custom';
     feel.enabled = true;
     commitFeel(true);
+    resetFeelBench(false);
     toast('100 points randomized. A/B bypass to compare.');
   }
 
@@ -4642,8 +4765,15 @@
     ctx.lineWidth = 2.2;
     ctx.stroke();
 
-    const left = state.view.sticks.left;
-    const right = state.view.sticks.right;
+    // The bench is the lab's source of truth. It stays visible with or without
+    // a physical pad, while the main Live Pad keeps showing the real device.
+    const visual = state.feelBench.out || state.view;
+    const left = visual.sticks.left;
+    const right = visual.sticks.right;
+    const liveSource = $('#feelLiveSource');
+    if (liveSource) {
+      liveSource.textContent = state.feelBench.out ? (state.feelBench.source === 'pad' ? 'LIVE' : 'BENCH') : 'PAD';
+    }
     const dot = (stick, color, label) => {
       const raw = clamp(Number(stick.rawMag) || 0, 0, 1);
       const out = clamp(Number(stick.mag) || 0, 0, 1);
@@ -4673,28 +4803,475 @@
     place($('#feelDotR'), right);
   }
 
+  /* ---------------------------------------------------------- signal bench */
+
+  function feelBenchRaw() {
+    const b = state.feelBench;
+    const stick = (v) => {
+      const x = clamp(Number(v && v.x) || 0, -1, 1);
+      const y = clamp(Number(v && v.y) || 0, -1, 1);
+      return { x, y, mag: Math.min(1, Math.hypot(x, y)) };
+    };
+    return {
+      sticks: { left: stick(b.left), right: stick(b.right) },
+      buttons: b.buttons.map((pressed, i) => {
+        const value = i === 6 ? b.triggers[0] : i === 7 ? b.triggers[1] : pressed ? 1 : 0;
+        return { pressed: i === 6 || i === 7 ? value > 0.02 : !!pressed, value };
+      })
+    };
+  }
+
+  function generateFeelBench(t, pattern) {
+    const b = state.feelBench;
+    let l = { x: 0, y: 0 };
+    let r = { x: 0, y: 0 };
+    let tl = 0;
+    let tr = 0;
+
+    if (pattern === 'flick') {
+      // A hard, fast flick followed by a hold and a clean return. This makes
+      // flick boost, slew, overshoot and release behaviour visible in seconds.
+      const p = t % 1.2;
+      if (p < 0.12) {
+        const k = p / 0.12;
+        l = { x: -0.86 + 1.72 * k * k, y: 0.14 };
+      } else if (p < 0.38) {
+        l = { x: 0.86, y: 0.14 };
+      } else if (p < 0.5) {
+        const k = (p - 0.38) / 0.12;
+        l = { x: 0.86 * (1 - k * 2), y: 0.14 - 0.28 * k };
+      } else {
+        l = { x: -0.86, y: -0.14 };
+      }
+      const a = t * 0.82 + 1.7;
+      r = { x: Math.cos(a) * 0.56, y: Math.sin(a) * 0.56 };
+      tl = p < 0.38 ? 0.78 : 0.06;
+      tr = 0.5 - 0.5 * Math.cos(t * 1.15 + 0.9);
+    } else if (pattern === 'micro') {
+      // Tiny corrections around centre exercise deadzones, precision bands,
+      // micro gain, tremor filters and snap without ever slamming the rim.
+      const a = t * 1.42;
+      const drift = Math.sin(t * 0.37) * 0.028;
+      l = { x: Math.cos(a) * 0.072 + drift, y: Math.sin(a) * 0.054 };
+      const c = t * 1.08 + 2.4;
+      r = { x: Math.cos(c) * 0.038, y: Math.sin(c) * 0.032 };
+      tl = 0.02 + 0.035 * (0.5 + 0.5 * Math.sin(t * 0.8));
+      tr = 0.015;
+    } else {
+      // Orbit: smooth full-travel motion and ramped triggers. The default view
+      // shows curves, smoothing and stick trail immediately on opening the lab.
+      const a = t * 1.15;
+      l = { x: Math.cos(a) * 0.7, y: Math.sin(a) * 0.7 };
+      const c = t * 0.63 + 1.9;
+      r = { x: Math.cos(c) * 0.56, y: Math.sin(c) * 0.56 };
+      tl = 0.5 - 0.5 * Math.cos(t * 2.2);
+      tr = 0.5 - 0.5 * Math.cos(t * 1.4 + 1.2);
+    }
+
+    const pulse = (rate, offset, duty) => {
+      const phase = ((t * rate + offset) % 1 + 1) % 1;
+      return phase < duty;
+    };
+    b.buttons.fill(false);
+    b.buttons[0] = pulse(0.75, 0.1, 0.4);
+    b.buttons[1] = pulse(0.52, 0.35, 0.32);
+    b.buttons[4] = pulse(0.34, 0.62, 0.28);
+    // Hold a d-pad direction long enough that assist and key-repeat become
+    // visible in the scope instead of flashing for a single frame.
+    b.buttons[12] = pulse(0.62, 0.16, 0.62);
+    b.buttons[14] = pulse(0.47, 0.73, 0.48);
+    b.left = l;
+    b.right = r;
+    b.triggers = [tl, tr];
+  }
+
+  function cacheFeelBench() {
+    const q = (sel) => document.querySelector(sel);
+    const stage = (side) => q(`#feelBench [data-bench-stick="${side}"]`);
+    const raw = (side) => q(`#feelBench [data-bench-raw="${side}"]`);
+    const out = (side) => q(`#feelBench [data-bench-out="${side}"]`);
+    const trail = (side) => q(`#feelBench [data-bench-trail="${side}"]`);
+    const trigs = {};
+    for (const idx of [6, 7]) {
+      const root = q(`#feelBench [data-bench-trigger="${idx}"]`);
+      if (!root) continue;
+      trigs[idx] = {
+        root,
+        track: root.querySelector('.fb-trig-track'),
+        raw: root.querySelector('.fb-trig-raw'),
+        out: root.querySelector('.fb-trig-out'),
+        val: root.querySelector('[data-bench-trigval]')
+      };
+    }
+    const buttons = new Map();
+    $$('#feelBench [data-bench-btn]').forEach((el) => buttons.set(Number(el.dataset.benchBtn), el));
+    ui.bench = {
+      root: q('#feelBench'),
+      dot: q('#feelBenchDot'),
+      mode: q('#feelBenchMode'),
+      hint: q('#feelBenchHint'),
+      run: q('#feelBenchRun'),
+      zero: q('#feelBenchZero'),
+      tune: q('#feelBenchTune'),
+      patternBtns: $$('#feelBenchPatterns [data-feelpattern]'),
+      stage: { left: stage('left'), right: stage('right') },
+      raw: { left: raw('left'), right: raw('right') },
+      out: { left: out('left'), right: out('right') },
+      trail: { left: trail('left'), right: trail('right') },
+      mag: {
+        left: q('#feelBench [data-bench-mag="left"]'),
+        right: q('#feelBench [data-bench-mag="right"]')
+      },
+      trigs,
+      trigTxt: q('#feelBenchTrigTxt'),
+      buttons,
+      light: q('#feelBenchLight'),
+      lightVal: q('#feelBenchLightVal'),
+      haptic: q('#feelBenchHaptic'),
+      hapticVal: q('#feelBenchHapticVal'),
+      buzz: q('#feelBenchBuzz'),
+      buzzVal: q('#feelBenchBuzzVal'),
+      live: q('#feelBenchLive'),
+      scope: q('#feelScope'),
+      metricRaw: q('#feelMetricRaw'),
+      metricOut: q('#feelMetricOut'),
+      metricGain: q('#feelMetricGain'),
+      metricSlew: q('#feelMetricSlew')
+    };
+    return ui.bench;
+  }
+
+  function syncFeelBenchControls() {
+    const b = state.feelBench;
+    const uiB = ui.bench;
+    if (!uiB) return;
+    const on = feelOn();
+    uiB.root.classList.toggle('bypassed', !on);
+    uiB.root.classList.toggle('paused', !b.running);
+    const livePad = !!state.pad && !state.demo;
+    const live = b.source === 'pad' && livePad;
+    uiB.run.textContent = b.running ? 'Pause' : 'Run';
+    uiB.mode.textContent = !on ? 'BYPASS' : live ? 'PAD LIVE' : !b.running || b.source === 'manual' ? 'MANUAL' : `AUTO ${b.pattern.toUpperCase()}`;
+    uiB.patternBtns.forEach((btn) => {
+      const active = btn.dataset.feelpattern === b.pattern && b.running && b.source === 'auto';
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+    if (uiB.live) {
+      uiB.live.disabled = !livePad;
+      uiB.live.classList.toggle('active', live);
+      uiB.live.setAttribute('aria-pressed', String(live));
+      uiB.live.title = livePad
+        ? 'Use the connected controller as the bench input'
+        : 'Connect a controller to use the live bench input';
+    }
+  }
+
+  function resetFeelBench(zero) {
+    const b = state.feelBench;
+    if (zero) b.source = 'manual';
+    b.fs = {};
+    b.t = 0;
+    b.out = null;
+    b.trailL.length = 0;
+    b.trailR.length = 0;
+    b.history.length = 0;
+    b.slew = 0;
+    b.prevOut = 0;
+    b.lastDraw = 0;
+    b.lastDom = 0;
+    if (zero) {
+      b.running = false;
+      b.left = { x: 0, y: 0 };
+      b.right = { x: 0, y: 0 };
+      b.triggers = [0, 0];
+      b.buttons = Array.from({ length: 18 }, () => false);
+    }
+    if (ui.bench) {
+      if (ui.bench.trail.left) ui.bench.trail.left.setAttribute('points', '');
+      if (ui.bench.trail.right) ui.bench.trail.right.setAttribute('points', '');
+      syncFeelBenchControls();
+    }
+    if (zero) syncStatusbar();
+  }
+
+  function liveFeelBenchInput() {
+    // Only a real controller counts as a live source; the synthetic demo pad
+    // would just look like a second auto pattern.
+    if (!state.pad || state.demo) return null;
+    const raw = state.raw;
+    if (!raw || !raw.sticks || !raw.buttons) return null;
+    return raw;
+  }
+
+  function syncFeelBenchFromLive(raw) {
+    const b = state.feelBench;
+    b.left = { x: clamp(Number(raw.sticks.left.x) || 0, -1, 1), y: clamp(Number(raw.sticks.left.y) || 0, -1, 1) };
+    b.right = { x: clamp(Number(raw.sticks.right.x) || 0, -1, 1), y: clamp(Number(raw.sticks.right.y) || 0, -1, 1) };
+    b.triggers = [
+      clamp(Number(raw.buttons[6] && raw.buttons[6].value) || 0, 0, 1),
+      clamp(Number(raw.buttons[7] && raw.buttons[7].value) || 0, 0, 1)
+    ];
+    for (let i = 0; i < 18; i++) b.buttons[i] = !!(raw.buttons[i] && raw.buttons[i].pressed);
+  }
+
+  function takeOverFeelBench() {
+    const b = state.feelBench;
+    if (b.source === 'manual') return;
+    b.source = 'manual';
+    b.running = false;
+    // Clear every synthetic channel on the first manual touch. Otherwise a
+    // trigger or face button held by the old pattern stays frozen on forever.
+    b.left = { x: 0, y: 0 };
+    b.right = { x: 0, y: 0 };
+    b.triggers = [0, 0];
+    b.buttons = Array.from({ length: 18 }, () => false);
+    b.fs = {};
+    b.history.length = 0;
+    b.trailL.length = 0;
+    b.trailR.length = 0;
+    b.slew = 0;
+    b.prevOut = 0;
+    syncFeelBenchControls();
+    syncStatusbar();
+  }
+
+  function tickFeelBench(now, dtMs) {
+    const b = state.feelBench;
+    if (!ui.bench) cacheFeelBench();
+    if (!ui.bench) return;
+    const dt = clamp(Number(dtMs) || 16.7, 1, 50);
+    const live = b.source === 'pad' ? liveFeelBenchInput() : null;
+    if (live) {
+      syncFeelBenchFromLive(live);
+      b.t += dt / 1000;
+    } else {
+      // A pad that was unplugged mid-test falls back to the auto bench instead
+      // of freezing on its last frame.
+      if (b.source === 'pad') {
+        b.source = 'auto';
+        b.running = true;
+        syncFeelBenchControls();
+        syncStatusbar();
+      }
+      if (b.running) {
+        b.t += dt / 1000;
+        generateFeelBench(b.t, b.pattern);
+      }
+    }
+
+    const raw = feelBenchRaw();
+    let shaped;
+    if (feelOn()) {
+      shaped = HP.applyFeel(raw, feelNorm, b.fs, dt);
+    } else {
+      shaped = {
+        buttons: raw.buttons.map((btn) => ({ pressed: btn.pressed, value: btn.value })),
+        sticks: {
+          left: Object.assign({}, raw.sticks.left),
+          right: Object.assign({}, raw.sticks.right)
+        },
+        axes: [raw.sticks.left.x, raw.sticks.left.y, raw.sticks.right.x, raw.sticks.right.y],
+        meta: HP.feelMetaDefaults()
+      };
+    }
+    b.out = shaped;
+    const meta = shaped.meta || HP.feelMetaDefaults();
+    const trailLimit = Math.max(2, Math.round(meta.trail || 14));
+    const pushTrail = (arr, v) => {
+      const last = arr[arr.length - 1];
+      if (!last || Math.hypot(v.x - last[0], v.y - last[1]) > 0.006) arr.push([v.x, v.y]);
+      while (arr.length > trailLimit) arr.shift();
+    };
+    pushTrail(b.trailL, shaped.sticks.left);
+    pushTrail(b.trailR, shaped.sticks.right);
+
+    const rawMag = Math.max(Math.hypot(raw.sticks.left.x, raw.sticks.left.y), Math.hypot(raw.sticks.right.x, raw.sticks.right.y));
+    const outMag = Math.max(Math.hypot(shaped.sticks.left.x, shaped.sticks.left.y), Math.hypot(shaped.sticks.right.x, shaped.sticks.right.y));
+    b.slew = Math.abs(outMag - (b.prevOut || 0));
+    b.prevOut = outMag;
+    b.history.push([
+      Math.min(1, Math.hypot(raw.sticks.left.x, raw.sticks.left.y)),
+      Math.min(1, Math.hypot(shaped.sticks.left.x, shaped.sticks.left.y)),
+      Math.min(1, Math.hypot(raw.sticks.right.x, raw.sticks.right.y)),
+      Math.min(1, Math.hypot(shaped.sticks.right.x, shaped.sticks.right.y))
+    ]);
+    while (b.history.length > 240) b.history.shift();
+
+    drawFeelBench(now, rawMag, outMag, meta);
+    if (now - (b.lastDraw || 0) > 32) {
+      b.lastDraw = now;
+      drawFeelScope();
+    }
+  }
+
+  function drawFeelBench(now, rawMag, outMag, meta) {
+    const b = state.feelBench;
+    const uiB = ui.bench;
+    const out = b.out;
+    if (!uiB || !out) return;
+    const put = (el, v) => {
+      if (!el) return;
+      const stage = el.parentElement;
+      const radius = Math.max(24, (stage && stage.clientWidth ? stage.clientWidth : 140) * 0.34);
+      el.style.setProperty('--fbx', `${clamp(v.x, -1, 1) * radius}px`);
+      el.style.setProperty('--fby', `${clamp(v.y, -1, 1) * radius}px`);
+    };
+    for (const side of ['left', 'right']) {
+      put(uiB.raw[side], b[side]);
+      put(uiB.out[side], out.sticks[side]);
+      const stage = uiB.stage[side];
+      if (stage) stage.classList.toggle('is-active', Math.hypot(out.sticks[side].x, out.sticks[side].y) > 0.07);
+      const poly = uiB.trail[side];
+      if (poly) {
+        const pts = (side === 'left' ? b.trailL : b.trailR)
+          .map(([x, y]) => `${(100 + x * 72).toFixed(1)},${(100 + y * 72).toFixed(1)}`)
+          .join(' ');
+        poly.setAttribute('points', pts);
+        poly.style.opacity = String(meta.ghostOpacity || 0.5);
+      }
+      if (uiB.mag[side]) uiB.mag[side].textContent = Math.hypot(out.sticks[side].x, out.sticks[side].y).toFixed(2);
+    }
+
+    for (const idx of [6, 7]) {
+      const refs = uiB.trigs[idx];
+      if (!refs) continue;
+      const rawV = clamp(b.triggers[idx - 6], 0, 1);
+      const outV = clamp((out.buttons[idx] && out.buttons[idx].value) || 0, 0, 1);
+      if (refs.raw) refs.raw.style.width = `${(rawV * 100).toFixed(1)}%`;
+      if (refs.out) refs.out.style.width = `${(outV * 100).toFixed(1)}%`;
+      if (refs.val) refs.val.textContent = `${Math.round(outV * 100)}%`;
+      if (refs.track) refs.track.setAttribute('aria-valuenow', String(Math.round(rawV * 100)));
+    }
+    if (uiB.trigTxt) {
+      const l = clamp((out.buttons[6] && out.buttons[6].value) || 0, 0, 1);
+      const r = clamp((out.buttons[7] && out.buttons[7].value) || 0, 0, 1);
+      uiB.trigTxt.textContent = `L ${Math.round(l * 100)} · R ${Math.round(r * 100)}`;
+    }
+
+    for (const [idx, el] of uiB.buttons) {
+      const rawOn = !!b.buttons[idx];
+      const shapedOn = !!(out.buttons[idx] && out.buttons[idx].pressed);
+      el.classList.toggle('raw', rawOn);
+      el.classList.toggle('on', shapedOn);
+      el.setAttribute('aria-pressed', String(shapedOn));
+    }
+
+    if (now - (b.lastDom || 0) > 90) {
+      b.lastDom = now;
+      if (uiB.metricRaw) uiB.metricRaw.textContent = rawMag.toFixed(2);
+      if (uiB.metricOut) uiB.metricOut.textContent = outMag.toFixed(2);
+      if (uiB.metricGain) {
+        const gain = rawMag > 0.02 ? (outMag / rawMag - 1) * 100 : 0;
+        uiB.metricGain.textContent = `${gain >= 0 ? '+' : ''}${Math.round(gain)}%`;
+      }
+      if (uiB.metricSlew) uiB.metricSlew.textContent = b.slew.toFixed(2);
+    }
+
+    if (uiB.root) {
+      uiB.root.style.setProperty('--feel-glow', String(meta.pressGlow));
+      uiB.root.style.setProperty('--feel-buzz-gain', String(meta.trigBuzz));
+    }
+
+    if (uiB.light) {
+      if (meta.lightReactive) {
+        const l = out.sticks.left;
+        const energy = Math.min(1, Math.hypot(l.x, l.y) * 0.7 + Math.hypot(out.sticks.right.x, out.sticks.right.y) * 0.7);
+        const hue = (Math.atan2(l.y, l.x) / (Math.PI * 2) + 1 + energy * 0.25) % 1;
+        const pulse = 1 - meta.lightPulse * 0.45 + Math.sin(now / 210) * meta.lightPulse * 0.45;
+        const bright = clamp(meta.lightGain * pulse * (0.45 + energy * 0.55), 0, 3);
+        uiB.light.style.background = `hsl(${Math.round(hue * 360)} 90% 56%)`;
+        uiB.light.style.boxShadow = `0 0 ${(5 + bright * 5).toFixed(0)}px hsla(${Math.round(hue * 360)}, 90%, 56%, ${(0.25 + bright * 0.2).toFixed(2)})`;
+        if (uiB.lightVal) uiB.lightVal.textContent = `${Math.round((bright / 3) * 100)}%`;
+      } else {
+        uiB.light.style.background = 'var(--faint)';
+        uiB.light.style.boxShadow = 'none';
+        if (uiB.lightVal) uiB.lightVal.textContent = 'OFF';
+      }
+    }
+    if (uiB.haptic) {
+      const flash = !!meta.hapticPress && now - (b.hapticFlash || 0) < 170;
+      uiB.haptic.style.width = `${Math.round((meta.rumbleGain || 0) * 100)}%`;
+      uiB.haptic.style.background = flash ? 'var(--accent)' : '';
+      const cell = uiB.haptic.parentElement;
+      if (cell) cell.title = `Gain ${Math.round((meta.rumbleGain || 0) * 100)}% · motor mix ${Math.round((meta.rumbleFreq || 0) * 100)}%`;
+    }
+    if (uiB.hapticVal) uiB.hapticVal.textContent = meta.hapticPress && now - (b.hapticFlash || 0) < 170 ? 'FIRE' : `${Math.round((meta.rumbleGain || 0) * 100)}%`;
+    if (uiB.buzz) {
+      const active = !!meta.trigHaptic && (meta.trigL + meta.trigR > 0.02);
+      uiB.buzz.classList.toggle('on', active);
+      uiB.buzz.style.animationDuration = `${(1 / Math.max(1, meta.trigBuzzFreq || 30)).toFixed(3)}s`;
+      if (uiB.buzzVal) uiB.buzzVal.textContent = meta.trigHaptic ? `${Math.round((meta.trigBuzz || 0) * 100)}%` : 'OFF';
+    }
+  }
+
+  function drawFeelScope() {
+    const c = ui.bench && ui.bench.scope;
+    if (!c) return;
+    const rect = c.getBoundingClientRect();
+    if (rect.width < 20) return;
+    const dpr = window.devicePixelRatio || 1;
+    if (c.width !== Math.round(rect.width * dpr)) {
+      c.width = Math.round(rect.width * dpr);
+      c.height = Math.round(112 * dpr);
+    }
+    const ctx = c.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const w = rect.width;
+    const h = 112;
+    const pad = 10;
+    ctx.clearRect(0, 0, w, h);
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.12)';
+    ctx.lineWidth = 1;
+    for (let i = 0; i <= 3; i++) {
+      const y = pad + ((h - pad * 2) * i) / 3;
+      ctx.beginPath();
+      ctx.moveTo(pad, y);
+      ctx.lineTo(w - pad, y);
+      ctx.stroke();
+    }
+    const history = state.feelBench.history;
+    if (history.length < 2) return;
+    const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#22d3ee';
+    const accent2 = getComputedStyle(document.documentElement).getPropertyValue('--accent-2').trim() || '#a78bfa';
+    const plotW = w - pad * 2;
+    const plotH = h - pad * 2;
+    const drawSeries = (idx, color, width, dash) => {
+      ctx.beginPath();
+      ctx.setLineDash(dash ? [3, 4] : []);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      history.forEach((row, i) => {
+        const x = pad + (i / Math.max(1, history.length - 1)) * plotW;
+        const y = h - pad - clamp(row[idx], 0, 1) * plotH;
+        if (i) ctx.lineTo(x, y);
+        else ctx.moveTo(x, y);
+      });
+      ctx.stroke();
+    };
+    drawSeries(0, 'rgba(255,255,255,0.26)', 1, true);
+    drawSeries(2, 'rgba(167,139,250,0.22)', 1, true);
+    drawSeries(1, accent, 1.8, false);
+    drawSeries(3, accent2, 1.4, false);
+    ctx.setLineDash([]);
+  }
+
   function clearFeelChrome() {
     const host = $('#padHost');
     if (host) {
       host.classList.remove('feel-active', 'feel-buzz');
       host.style.removeProperty('--feel-glow');
+      host.style.removeProperty('--feel-ghost');
       host.style.removeProperty('--feel-buzz-speed');
+      host.style.removeProperty('--feel-buzz-gain');
     }
     $$('#macroGhost .gchip').forEach((el) => el.style.removeProperty('opacity'));
   }
 
   let feelLastHaptic = 0;
+  let feelLastBuzzPulse = 0;
   function feelPress(i) {
-    if (!feelOn()) return;
-    if (i === 6 || i === 7) {
-      const host = $('#padHost');
-      if (host && feel.trigHaptic && feel.trigBuzz > 0) {
-        host.classList.add('feel-buzz');
-        clearTimeout(state.feelBuzzTimer);
-        state.feelBuzzTimer = setTimeout(() => host.classList.remove('feel-buzz'), 140);
-      }
-    }
-    if (!feel.hapticPress || !HP.hid.info().connected) return;
+    if (!feelOn() || !feel.hapticPress || !HP.hid.info().connected) return;
     const now = performance.now();
     if (now - feelLastHaptic < 90) return;
     feelLastHaptic = now;
@@ -4707,20 +5284,42 @@
 
   function feelFeedback(now) {
     if (!feelOn()) return;
+    const meta = state.view.meta || HP.feelMetaDefaults();
+    const connected = HP.hid.info().connected;
+    const buzzActive = !!meta.trigHaptic && (Number(meta.trigL) || 0) + (Number(meta.trigR) || 0) > 0.02;
+
+    // Hardware trigger buzz runs on its own clock at the configured frequency.
+    // Gating it behind the 110 ms UI refresh capped every setting at ~9 Hz.
+    if (buzzActive && connected) {
+      const freq = clamp(Number(meta.trigBuzzFreq) || 30, 5, 80);
+      const period = 1000 / freq;
+      if (now - feelLastBuzzPulse >= period) {
+        feelLastBuzzPulse = now;
+        const gain = clamp(feel.rumbleGain, 0, 1) * clamp(meta.trigBuzz, 0, 1);
+        const mix = clamp(feel.rumbleFreq, 0, 1);
+        const active = Math.max(clamp(meta.trigL, 0, 1), clamp(meta.trigR, 0, 1));
+        const strength = clamp(gain * (0.28 + active * 0.72), 0, 1);
+        const pulseMs = Math.max(8, Math.round(period * 0.72));
+        HP.hid.rumble(strength * (1 - mix * 0.65), strength * (0.3 + mix * 0.7), pulseMs).catch(() => {});
+      }
+    }
+
     if (now - (state.feelFbAt || 0) < 110) return;
     state.feelFbAt = now;
-    const meta = state.view.meta || HP.feelMetaDefaults();
     const host = $('#padHost');
     if (host) {
       host.classList.add('feel-active');
+      host.classList.toggle('feel-buzz', buzzActive);
       host.style.setProperty('--feel-glow', String(meta.pressGlow));
+      host.style.setProperty('--feel-ghost', String(meta.ghostOpacity));
       host.style.setProperty('--feel-buzz-speed', `${(1 / Math.max(1, meta.trigBuzzFreq)).toFixed(3)}s`);
+      host.style.setProperty('--feel-buzz-gain', String(meta.trigBuzz));
     }
     $$('#macroGhost .gchip').forEach((el) => {
       el.style.opacity = el.classList.contains('on') ? '1' : String(meta.ghostOpacity);
     });
 
-    if (!HP.hid.info().connected || !meta.lightReactive || state.lbTimer || state.tab !== 'feel') return;
+    if (!connected || !meta.lightReactive || state.lbTimer || state.tab !== 'feel') return;
     const l = state.view.sticks.left;
     const r = state.view.sticks.right;
     const energy = Math.min(1, Math.hypot(l.x, l.y) * 0.7 + Math.hypot(r.x, r.y) * 0.7);
@@ -4731,9 +5330,18 @@
     HP.hid.setLight(rgb, Math.round(brightness)).catch(() => {});
   }
 
+  function randomFeelValue(f) {
+    if (f.type === 'toggle') return Math.random() < 0.5;
+    if (f.type === 'select') return f.options[Math.floor(Math.random() * f.options.length)];
+    const raw = f.min + Math.random() * (f.max - f.min);
+    return Math.round(raw / f.step) * f.step;
+  }
+
   function wireFeel() {
     const grid = $('#feelGrid');
     if (!grid) return;
+    cacheFeelBench();
+    syncFeelBenchControls();
 
     const onInput = (e) => {
       const input = e.target.closest('[data-fkey]');
@@ -4747,6 +5355,10 @@
       feel[f.key] = value;
       feel.preset = 'custom';
       feel.enabled = true;
+      if (f.key === 'lightReactive' && value && state.lbTimer) {
+        toast('Reactive light is waiting: stop the active DualSense light mode first.', 'err');
+      }
+      state.feelInspect = f.key;
       const row = input.closest('.feel-row');
       if (row) {
         const val = row.querySelector('[data-fval]');
@@ -4754,23 +5366,55 @@
       }
       commitFeel();
     };
-    grid.addEventListener('input', onInput);
-    grid.addEventListener('change', onInput);
+    grid.addEventListener('input', (e) => {
+      if (e.target.matches('input[type="range"]')) onInput(e);
+    });
+    grid.addEventListener('change', (e) => {
+      if (!e.target.matches('input[type="range"]')) onInput(e);
+    });
+    grid.addEventListener('click', (e) => {
+      if (e.target.closest('[data-fkey]')) return;
+      const row = e.target.closest('.feel-row');
+      if (row) selectFeelField(row.dataset.key, false);
+    });
+    grid.addEventListener('focusin', (e) => {
+      const input = e.target.closest('[data-fkey]');
+      if (!input) return;
+      const f = feelField(input.dataset.fkey);
+      if (f) selectFeelField(f.key, false);
+    });
 
     $('#feelGroups').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-feelgroup]');
       if (!btn) return;
       state.feelGroup = btn.dataset.feelgroup;
+      state.feelSearch = '';
+      const search = $('#feelSearch');
+      if (search) search.value = '';
+      const first = HP.FEEL_FIELDS.find((f) => f.group === state.feelGroup);
+      if (first) state.feelInspect = first.key;
       syncFeelUI();
       drawFeel(true);
     });
 
     $('#feelMap').addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter' && e.key !== ' ') return;
       const dot = e.target.closest('[data-key]');
       if (!dot) return;
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        dot.click();
+        return;
+      }
+      const jump = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : e.key === 'ArrowUp' ? -10 : e.key === 'ArrowDown' ? 10 : 0;
+      if (!jump) return;
       e.preventDefault();
-      dot.click();
+      const keys = HP.FEEL_FIELDS.map((f) => f.key);
+      const idx = keys.indexOf(dot.dataset.key);
+      if (idx < 0) return;
+      const nextKey = keys[clamp(idx + jump, 0, keys.length - 1)];
+      selectFeelField(nextKey, false);
+      const nextDot = document.querySelector(`#feelMap i[data-key="${nextKey}"]`);
+      if (nextDot) nextDot.focus();
     });
 
     $('#feelMap').addEventListener('click', (e) => {
@@ -4778,15 +5422,44 @@
       if (!dot) return;
       const f = feelField(dot.dataset.key);
       if (!f) return;
-      state.feelGroup = f.group;
-      syncFeelUI();
-      const row = $(`#feelGrid .feel-row[data-key="${f.key}"]`);
-      if (row) {
-        row.classList.add('flash');
-        row.scrollIntoView({ block: 'center', behavior: 'smooth' });
-        setTimeout(() => row.classList.remove('flash'), 900);
-      }
+      selectFeelField(f.key, true);
     });
+
+    const search = $('#feelSearch');
+    if (search) {
+      search.addEventListener('input', (e) => {
+        state.feelSearch = e.target.value;
+        const query = state.feelSearch.trim().toLowerCase();
+        const current = feelField(state.feelInspect);
+        if (query && (!current || !feelMatches(current, query))) {
+          const first = HP.FEEL_FIELDS.find((f) => feelMatches(f, query));
+          if (first) state.feelInspect = first.key;
+        }
+        syncFeelUI();
+      });
+      const clearSearch = (focus) => {
+        search.value = '';
+        state.feelSearch = '';
+        const current = feelField(state.feelInspect);
+        if (current) state.feelGroup = current.group;
+        syncFeelUI();
+        if (focus) search.focus();
+      };
+      search.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape') return;
+        e.preventDefault();
+        e.stopPropagation();
+        clearSearch(false);
+        search.blur();
+      });
+      if ($('#feelSearchClear')) {
+        $('#feelSearchClear').addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          clearSearch(true);
+        });
+      }
+    }
 
     $('#feelPreset').addEventListener('change', (e) => {
       if (e.target.value === 'custom') {
@@ -4807,11 +5480,13 @@
     $('#feelEnabled').addEventListener('change', (e) => {
       feel.enabled = e.target.checked;
       commitFeel(true);
+      resetFeelBench(false);
     });
 
     $('#feelBypass').addEventListener('change', (e) => {
       state.feelBypass = e.target.checked;
       feelState = {};
+      resetFeelBench(false);
       pushOverlayConfig();
       drawFeel(true);
       if (state.feelBypass) clearFeelChrome();
@@ -4825,6 +5500,7 @@
       feel.preset = 'balanced';
       feel.enabled = true;
       commitFeel(true);
+      resetFeelBench(false);
       toast(`${TAB_META.feel.name} reset to the Balanced baseline.`);
     });
     $('#feelSave').addEventListener('click', () => {
@@ -4832,6 +5508,211 @@
       saveProfiles();
       toast(`${TAB_META.feel.name} saved to “${activeProfile().name}”.`);
     });
+
+    $('#feelGroupReset').addEventListener('click', () => {
+      const fields = HP.FEEL_FIELDS.filter((f) => f.group === state.feelGroup);
+      for (const f of fields) feel[f.key] = f.def;
+      feel.preset = 'custom';
+      commitFeel(true);
+      resetFeelBench(false);
+      toast(`${feelGroupName(state.feelGroup)} restored to defaults.`);
+    });
+    $('#feelGroupDice').addEventListener('click', () => {
+      const fields = HP.FEEL_FIELDS.filter((f) => f.group === state.feelGroup);
+      for (const f of fields) feel[f.key] = randomFeelValue(f);
+      feel.preset = 'custom';
+      feel.enabled = true;
+      commitFeel(true);
+      resetFeelBench(false);
+      toast(`${feelGroupName(state.feelGroup)} randomised — A/B to compare.`);
+    });
+    $('#feelInspectReset').addEventListener('click', () => {
+      const f = feelField(state.feelInspect);
+      if (!f) return;
+      feel[f.key] = f.def;
+      feel.preset = 'custom';
+      commitFeel();
+      resetFeelBench(false);
+      toast(`${f.label} restored to ${feelValueText(f, f.def)}.`);
+    });
+
+    /* ---- signal bench input ------------------------------------------ */
+    const b = state.feelBench;
+    const uiB = ui.bench;
+    const capturePointer = (el, e) => {
+      try { el.setPointerCapture(e.pointerId); } catch (_) { /* synthetic or cancelled pointer */ }
+    };
+    const releasePointer = (el, e) => {
+      try { if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId); } catch (_) { /* cancelled */ }
+    };
+    if (uiB.run) {
+      uiB.run.addEventListener('click', () => {
+        if (b.running) {
+          b.running = false;
+          if (b.source === 'pad') b.source = 'manual';
+        } else {
+          b.source = 'auto';
+          b.running = true;
+        }
+        syncFeelBenchControls();
+        syncStatusbar();
+      });
+    }
+    if (uiB.live) {
+      uiB.live.addEventListener('click', () => {
+        if (!state.pad || state.demo) {
+          toast('Connect a controller to use the live bench input.', 'err');
+          syncFeelBenchControls();
+          return;
+        }
+        b.source = 'pad';
+        b.running = true;
+        resetFeelBench(false);
+        toast('Signal bench is following the connected pad.');
+      });
+    }
+    if (uiB.zero) {
+      uiB.zero.addEventListener('click', () => resetFeelBench(true));
+    }
+    if (uiB.tune) {
+      uiB.tune.addEventListener('click', () => {
+        const content = $('#content');
+        const toolbar = document.querySelector('.feel-toolbar');
+        if (!content || !toolbar) return;
+        content.scrollTop += toolbar.getBoundingClientRect().top - content.getBoundingClientRect().top - 12;
+        const group = document.querySelector('#feelGroups .feel-group');
+        if (group) group.focus({ preventScroll: true });
+      });
+    }
+    uiB.patternBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        b.pattern = btn.dataset.feelpattern;
+        b.source = 'auto';
+        b.running = true;
+        resetFeelBench(false);
+        syncFeelBenchControls();
+        syncStatusbar();
+      });
+    });
+
+    const setStick = (side, x, y) => {
+      takeOverFeelBench();
+      const mag = Math.hypot(x, y);
+      if (mag > 1) {
+        x /= mag;
+        y /= mag;
+      }
+      b[side] = { x, y };
+      b.running = false;
+      syncFeelBenchControls();
+    };
+    const pointTo = (stage, e) => {
+      const rect = stage.getBoundingClientRect();
+      if (!rect.width || !rect.height) return { x: 0, y: 0 };
+      return {
+        x: ((e.clientX - rect.left) / rect.width) * 2 - 1,
+        y: ((e.clientY - rect.top) / rect.height) * 2 - 1
+      };
+    };
+    ['left', 'right'].forEach((side) => {
+      const stage = uiB.stage[side];
+      if (!stage) return;
+      const move = (e) => {
+        const p = pointTo(stage, e);
+        setStick(side, p.x, p.y);
+      };
+      stage.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        capturePointer(stage, e);
+        move(e);
+      });
+      stage.addEventListener('pointermove', (e) => {
+        if (stage.hasPointerCapture(e.pointerId)) move(e);
+      });
+      const release = (e) => releasePointer(stage, e);
+      stage.addEventListener('pointerup', release);
+      stage.addEventListener('pointercancel', release);
+      stage.addEventListener('keydown', (e) => {
+        const step = e.shiftKey ? 0.02 : 0.08;
+        let x = b[side].x;
+        let y = b[side].y;
+        if (e.key === 'ArrowLeft') x -= step;
+        else if (e.key === 'ArrowRight') x += step;
+        else if (e.key === 'ArrowUp') y -= step;
+        else if (e.key === 'ArrowDown') y += step;
+        else return;
+        e.preventDefault();
+        setStick(side, x, y);
+      });
+    });
+
+    for (const idx of [6, 7]) {
+      const refs = uiB.trigs[idx];
+      if (!refs || !refs.track) continue;
+      const setFromEvent = (e) => {
+        takeOverFeelBench();
+        const rect = refs.track.getBoundingClientRect();
+        const value = clamp((e.clientX - rect.left) / Math.max(1, rect.width), 0, 1);
+        b.triggers[idx - 6] = value;
+        b.running = false;
+        syncFeelBenchControls();
+      };
+      refs.track.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        capturePointer(refs.track, e);
+        setFromEvent(e);
+      });
+      refs.track.addEventListener('pointermove', (e) => {
+        if (refs.track.hasPointerCapture(e.pointerId)) setFromEvent(e);
+      });
+      const release = (e) => releasePointer(refs.track, e);
+      refs.track.addEventListener('pointerup', release);
+      refs.track.addEventListener('pointercancel', release);
+      refs.track.addEventListener('keydown', (e) => {
+        const step = e.shiftKey ? 0.01 : 0.05;
+        let value = b.triggers[idx - 6];
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') value -= step;
+        else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') value += step;
+        else return;
+        e.preventDefault();
+        takeOverFeelBench();
+        b.triggers[idx - 6] = clamp(value, 0, 1);
+        b.running = false;
+        syncFeelBenchControls();
+      });
+    }
+
+    for (const [idx, el] of uiB.buttons) {
+      const press = (on) => {
+        if (on) takeOverFeelBench();
+        b.buttons[idx] = on;
+        if (on) {
+          b.running = false;
+          b.hapticFlash = performance.now();
+        }
+        syncFeelBenchControls();
+      };
+      el.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        capturePointer(el, e);
+        press(true);
+      });
+      const release = () => press(false);
+      el.addEventListener('pointerup', release);
+      el.addEventListener('pointercancel', release);
+      el.addEventListener('keydown', (e) => {
+        if (e.key !== ' ' && e.key !== 'Enter') return;
+        e.preventDefault();
+        press(true);
+      });
+      el.addEventListener('keyup', (e) => {
+        if (e.key !== ' ' && e.key !== 'Enter') return;
+        e.preventDefault();
+        press(false);
+      });
+    }
+
+    syncFeelUI();
   }
 
   function boot() {
@@ -4996,6 +5877,17 @@
       feelEnabled: feel.enabled,
       feelBypass: state.feelBypass,
       feelInnerDead: feel.innerDead,
+      feelBenchReady: !!$('#feelBench'),
+      feelBenchRunning: state.feelBench.running,
+      feelBenchPattern: state.feelBench.pattern,
+      feelBenchRaw: state.feelBench.out ? Number(Math.max(Math.hypot(state.feelBench.left.x, state.feelBench.left.y), Math.hypot(state.feelBench.right.x, state.feelBench.right.y)).toFixed(3)) : 0,
+      feelBenchOut: state.feelBench.out ? Number(Math.max(Math.hypot(state.feelBench.out.sticks.left.x, state.feelBench.out.sticks.left.y), Math.hypot(state.feelBench.out.sticks.right.x, state.feelBench.out.sticks.right.y)).toFixed(3)) : 0,
+      feelBenchHistory: state.feelBench.history.length,
+      feelBenchScope: !!$('#feelScope'),
+      feelBenchInspector: $('#feelInspectLabel') ? $('#feelInspectLabel').textContent : null,
+      feelBenchMode: $('#feelBenchMode') ? $('#feelBenchMode').textContent : null,
+      feelSearchMatches: $('#feelSearchCount') ? Number($('#feelSearchCount').textContent) : 0,
+      feelRowsVisible: $$('#feelGrid .feel-row').filter((el) => !el.hidden).length,
       feelProfile: $('#feelProfile') ? $('#feelProfile').value : null,
       feelProfileOptions: $('#feelProfile') ? $('#feelProfile').options.length : 0,
       hidWrites: HP.hid.writes || 0,

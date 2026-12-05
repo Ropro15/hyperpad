@@ -105,7 +105,7 @@
     },
     feel: {
       title: 'FEEL LAB',
-      caption: 'One hundred response-shaping points across response, dynamics, aim, triggers and feedback — with 13 presets and an A/B bypass.'
+      caption: 'A live signal bench with your pad, auto patterns or manual input. Watch raw versus shaped, then tune any of the 100 points with search, an inspector and A/B bypass.'
     }
   };
 

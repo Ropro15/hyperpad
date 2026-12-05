@@ -709,7 +709,9 @@
             <div>
               <p class="eyebrow"><i></i>MODULE 07 — RESPONSE SHAPING</p>
               <h2><span id="feelTitleLead"></span> <span class="grad" id="feelTitleAccent"></span></h2>
-              <p class="sub">One hundred shaping points for HyperPad's live surface and overlay. Every slider changes the response here; titles still read the raw device unless you pair a virtual-gamepad driver.</p>
+              <p class="sub">              One hundred shaping points, wired into one live signal bench. Drag a puck,
+              run a pattern or connect a pad — then watch the shaped output, feedback, light
+              and profile routing change in real time.</p>
             </div>
             <div class="feel-head-actions">
               <select id="feelProfile" class="mini-select wide" title="Active profile" aria-label="Active profile"></select>
@@ -735,12 +737,107 @@
               <canvas id="feelCurve" height="150"></canvas>
             </div>
             <div class="feel-live">
-              <span class="label tiny">LIVE OUTPUT</span>
+              <span class="label tiny">LIVE OUTPUT <em id="feelLiveSource">BENCH</em></span>
               <div class="feel-dots">
                 <div class="feel-dot-stage"><i class="feel-dot l" id="feelDotL"></i><em>L</em></div>
                 <div class="feel-dot-stage"><i class="feel-dot r" id="feelDotR"></i><em>R</em></div>
               </div>
               <p class="feel-live-txt" id="feelLiveTxt">L 0.00 · R 0.00</p>
+            </div>
+          </div>
+
+          <div class="feel-bench" id="feelBench">
+            <div class="feel-bench-head">
+              <div class="fb-title">
+                <span class="label tiny"><i class="fb-dot" id="feelBenchDot"></i> SIGNAL BENCH <em id="feelBenchMode">AUTO ORBIT</em></span>
+                <p class="footnote" id="feelBenchHint">Run a pattern, connect a pad or drag a puck. The scope previews the same FEEL engine that shapes the Live Pad and overlay.</p>
+              </div>
+              <div class="fb-toolbar">
+                <div class="fb-patterns" id="feelBenchPatterns">
+                  <button type="button" class="chip" id="feelBenchLive" aria-pressed="false" title="Connect a controller to use the live bench input">Live</button>
+                  <button type="button" class="chip active" data-feelpattern="orbit" aria-pressed="true">Orbit</button>
+                  <button type="button" class="chip" data-feelpattern="flick" aria-pressed="false">Flick</button>
+                  <button type="button" class="chip" data-feelpattern="micro" aria-pressed="false">Micro</button>
+                </div>
+                <button type="button" class="chip accent" id="feelBenchRun">Pause</button>
+                <button type="button" class="chip" id="feelBenchZero">Zero</button>
+                <button type="button" class="chip fb-tune" id="feelBenchTune" title="Jump to the 100 shaping controls">Tune ↓</button>
+              </div>
+            </div>
+
+            <div class="feel-bench-body">
+              <div class="fb-sticks">
+                <div class="fb-stick">
+                  <div class="fb-stick-head"><span>LEFT</span><b data-bench-mag="left">0.00</b></div>
+                  <div class="fb-stick-stage" data-bench-stick="left" tabindex="0" role="application" aria-label="Left stick test input. Drag or use arrow keys.">
+                    <span class="fb-ring r1"></span><span class="fb-ring r2"></span>
+                    <svg class="fb-trail-svg" viewBox="0 0 200 200" aria-hidden="true"><polyline data-bench-trail="left" points=""></polyline></svg>
+                    <i class="fb-raw" data-bench-raw="left"></i>
+                    <i class="fb-out" data-bench-out="left"></i>
+                    <i class="fb-centre"></i>
+                  </div>
+                </div>
+                <div class="fb-stick">
+                  <div class="fb-stick-head"><span>RIGHT</span><b data-bench-mag="right">0.00</b></div>
+                  <div class="fb-stick-stage" data-bench-stick="right" tabindex="0" role="application" aria-label="Right stick test input. Drag or use arrow keys.">
+                    <span class="fb-ring r1"></span><span class="fb-ring r2"></span>
+                    <svg class="fb-trail-svg" viewBox="0 0 200 200" aria-hidden="true"><polyline data-bench-trail="right" points=""></polyline></svg>
+                    <i class="fb-raw" data-bench-raw="right"></i>
+                    <i class="fb-out" data-bench-out="right"></i>
+                    <i class="fb-centre"></i>
+                  </div>
+                </div>
+                <div class="fb-legend"><span><i class="raw"></i> RAW</span><span><i class="out"></i> SHAPED</span></div>
+              </div>
+
+              <div class="fb-inputs">
+                <div class="fb-input-head"><span>TRIGGERS</span><b id="feelBenchTrigTxt">0 → 0</b></div>
+                <div class="fb-trig" data-bench-trigger="6">
+                  <span>L2</span>
+                  <div class="fb-trig-track" role="slider" tabindex="0" aria-label="Left trigger test input" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                    <i class="fb-trig-raw"></i><i class="fb-trig-out"></i>
+                  </div>
+                  <b data-bench-trigval="6">0%</b>
+                </div>
+                <div class="fb-trig" data-bench-trigger="7">
+                  <span>R2</span>
+                  <div class="fb-trig-track" role="slider" tabindex="0" aria-label="Right trigger test input" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                    <i class="fb-trig-raw"></i><i class="fb-trig-out"></i>
+                  </div>
+                  <b data-bench-trigval="7">0%</b>
+                </div>
+
+                <div class="fb-input-head fb-btn-head"><span>BUTTONS</span><b>TAP / HOLD</b></div>
+                <div class="fb-btn-row">
+                  <button type="button" class="fb-btn" data-bench-btn="0" aria-pressed="false"><span>A</span></button>
+                  <button type="button" class="fb-btn" data-bench-btn="1" aria-pressed="false"><span>B</span></button>
+                  <button type="button" class="fb-btn" data-bench-btn="2" aria-pressed="false"><span>X</span></button>
+                  <button type="button" class="fb-btn" data-bench-btn="3" aria-pressed="false"><span>Y</span></button>
+                  <button type="button" class="fb-btn" data-bench-btn="4" aria-pressed="false"><span>LB</span></button>
+                  <button type="button" class="fb-btn" data-bench-btn="5" aria-pressed="false"><span>RB</span></button>
+                  <button type="button" class="fb-btn dpad" data-bench-btn="12" aria-label="D-pad up test input" aria-pressed="false"><span>↑</span></button>
+                  <button type="button" class="fb-btn dpad" data-bench-btn="13" aria-label="D-pad down test input" aria-pressed="false"><span>↓</span></button>
+                  <button type="button" class="fb-btn dpad" data-bench-btn="14" aria-label="D-pad left test input" aria-pressed="false"><span>←</span></button>
+                  <button type="button" class="fb-btn dpad" data-bench-btn="15" aria-label="D-pad right test input" aria-pressed="false"><span>→</span></button>
+                </div>
+
+                <div class="fb-meta">
+                  <div class="fb-meta-cell"><span>LIGHTBAR</span><i class="fb-light" id="feelBenchLight"></i><b id="feelBenchLightVal">OFF</b></div>
+                  <div class="fb-meta-cell"><span>HAPTIC</span><i class="fb-meter"><i id="feelBenchHaptic"></i></i><b id="feelBenchHapticVal">80%</b></div>
+                  <div class="fb-meta-cell"><span>TRIGGER BUZZ</span><i class="fb-buzz" id="feelBenchBuzz"></i><b id="feelBenchBuzzVal">ON</b></div>
+                </div>
+              </div>
+
+              <div class="fb-scope">
+                <div class="fb-scope-head"><span class="label tiny">SIGNAL SCOPE · 4S</span><span class="fb-legend"><span><i class="raw"></i> RAW</span><span><i class="out"></i> SHAPED</span></span></div>
+                <canvas id="feelScope" height="112"></canvas>
+                <div class="fb-metrics">
+                  <div><span>RAW</span><b id="feelMetricRaw">0.00</b></div>
+                  <div><span>OUTPUT</span><b id="feelMetricOut">0.00</b></div>
+                  <div><span>GAIN</span><b id="feelMetricGain">0%</b></div>
+                  <div><span>STEP</span><b id="feelMetricSlew">0.00</b></div>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -754,14 +851,42 @@
             </div>
           </div>
 
+          <div class="feel-subbar">
+            <div class="feel-search" role="search">
+              <span>FIND</span>
+              <input type="search" id="feelSearch" placeholder="Search 100 shaping points…" autocomplete="off" spellcheck="false" aria-label="Search FEEL parameters" />
+              <b id="feelSearchCount" aria-live="polite">100</b>
+              <button type="button" class="feel-search-clear" id="feelSearchClear" aria-label="Clear search" title="Clear search" hidden>×</button>
+            </div>
+            <div class="feel-group-tools">
+              <span id="feelGroupName">RESPONSE</span>
+              <button type="button" class="chip" id="feelGroupDice">Dice group</button>
+              <button type="button" class="chip" id="feelGroupReset">Reset group</button>
+            </div>
+          </div>
+
+          <div class="feel-inspector" id="feelInspector">
+            <span class="fi-num" id="feelInspectNum">01</span>
+            <div class="fi-main">
+              <div class="fi-head"><b id="feelInspectLabel">Inner deadzone</b><span id="feelInspectGroup">RESPONSE</span></div>
+              <p id="feelInspectDesc">Ignore stick travel inside this radius before shaping begins.</p>
+              <div class="fi-tags" id="feelInspectTags"></div>
+            </div>
+            <div class="fi-value">
+              <span class="label tiny">VALUE</span>
+              <b id="feelInspectValue">4.5%</b>
+              <button type="button" class="chip" id="feelInspectReset">Default</button>
+            </div>
+          </div>
+
           <div class="feel-map-wrap">
             <div class="feel-map" id="feelMap"></div>
-            <p class="footnote">One dot per parameter. Click a dot to jump to it; filled dots are tuned.</p>
+            <p class="footnote" id="feelMapNote">One dot per parameter. Click a dot to inspect it; filled dots are tuned.</p>
           </div>
 
           <div class="feel-grid" id="feelGrid"></div>
 
-          <p class="footnote"><span id="feelFootnoteName"></span> runs on the tuned output, before remap, and shapes only HyperPad's surface and overlay. Haptic presses drive rumble when a DualSense is connected; the reactive lightbar runs while this tab is open. Trigger buzz is a preview of the trigger shape on the live pad.</p>
+          <p class="footnote"><span id="feelFootnoteName"></span> shapes the tuned and remapped signal that feeds the Live Pad and overlay; the bench previews this same FEEL response stage from a pattern, a connected pad or manual input. Haptics and the reactive lightbar need a DualSense over HID; trigger buzz previews on-screen and pulses the pad when haptics are connected. Titles still read the raw device unless you pair a virtual-gamepad driver.</p>
         </section>
       </main>
     </div>

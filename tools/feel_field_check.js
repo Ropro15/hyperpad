@@ -93,6 +93,8 @@ for (const f of HP.FEEL_FIELDS) {
     deps.turboGain = 1;
     deps.turboRate = 8;
   }
+  if (f.key === 'turboDuty') deps.turboGain = 0.7;
+  if (f.key === 'repeatRate') deps.repeatDelay = 0.05;
   const fieldBase = Object.assign({}, base, deps);
   const fieldBaseOut = run(fieldBase);
   const changed = candidates.some((value) => {
@@ -118,3 +120,4 @@ for (const id of Object.keys(HP.FEEL_PRESETS)) {
   }
 }
 console.log('presets', Object.keys(HP.FEEL_PRESETS).length, 'monotonic bumps', bumps);
+if (dead.length || missing.length || bumps) process.exitCode = 1;

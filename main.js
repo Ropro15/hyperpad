@@ -78,6 +78,9 @@ function createMainWindow() {
     if (SMOKE) {
       win.maximize();
       win.show();
+      win.focus();
+      win.moveTop();
+      win.setAlwaysOnTop(true, 'screen-saver');
       return;
     }
     if (bootDone && splashReady) maybeReveal(180);
@@ -643,6 +646,7 @@ async function runSmoke(win) {
     );
 
     let feelProbe = null;
+    let feelLabProbe = null;
     for (const [tab, file] of [
       ['dualsense', 'gallery-dualsense'],
       ['lab', 'gallery-lab'],
@@ -680,6 +684,110 @@ async function runSmoke(win) {
       if (tab === 'feel') feelProbe = await win.webContents.executeJavaScript(`window.__hpProbe()`);
     }
 
+    // FEEL LAB 2.0: exercise the signal bench, cross-group search and inspector.
+    await win.webContents.executeJavaScript(
+      `(() => {
+        window.__hpErrors = [];
+        window.addEventListener('error', (e) => window.__hpErrors.push(String(e.message) + ' @ ' + String(e.filename) + ':' + String(e.lineno)));
+        window.addEventListener('unhandledrejection', (e) => window.__hpErrors.push('rejection ' + String(e.reason)));
+        const c = document.getElementById('content');
+        const bench = document.getElementById('feelBench');
+        if (c && bench) c.scrollTop += bench.getBoundingClientRect().top - c.getBoundingClientRect().top - 10;
+        const flick = document.querySelector('#feelBenchPatterns [data-feelpattern="flick"]');
+        if (flick) flick.click();
+        return true;
+      })()`
+    );
+    // A busy machine can starve the renderer for a moment. Poll for a few real
+    // samples instead of assuming one wall-clock delay equals 60 rendered frames.
+    let benchResult = null;
+    for (let attempt = 0; attempt < 16; attempt++) {
+      benchResult = await win.webContents.executeJavaScript(`({ probe: window.__hpProbe(), pageErrors: window.__hpErrors || [] })`);
+      if (benchResult.probe.feelBenchHistory >= 3) break;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    const feelBenchProbe = benchResult.probe;
+    for (const pageError of benchResult.pageErrors) errors.push('page ' + pageError);
+    if (!feelBenchProbe.feelBenchHistory) errors.push('FEEL bench produced no samples');
+    const feelBenchShot = await win.webContents.capturePage();
+    fs.writeFileSync(path.join(outDir, 'feel-bench.png'), feelBenchShot.toPNG());
+
+    const feelManualProbe = await win.webContents.executeJavaScript(
+      `(async () => {
+        const fire = (el, type, x, y) => el.dispatchEvent(new PointerEvent(type, {
+          bubbles: true, cancelable: true, pointerId: 77, pointerType: 'mouse',
+          clientX: x, clientY: y, buttons: type === 'pointerup' ? 0 : 1
+        }));
+        const stage = document.querySelector('#feelBench [data-bench-stick="left"]');
+        const r = stage.getBoundingClientRect();
+        fire(stage, 'pointerdown', r.left + r.width * 0.84, r.top + r.height * 0.48);
+        const trig = document.querySelector('#feelBench [data-bench-trigger="6"] .fb-trig-track');
+        const tr = trig.getBoundingClientRect();
+        fire(trig, 'pointerdown', tr.left + tr.width * 0.72, tr.top + tr.height / 2);
+        const face = document.querySelector('#feelBench [data-bench-btn="0"]');
+        const br = face.getBoundingClientRect();
+        fire(face, 'pointerdown', br.left + br.width / 2, br.top + br.height / 2);
+        for (let i = 0; i < 16 && !face.classList.contains('raw'); i++) {
+          await new Promise((resolve) => setTimeout(resolve, 120));
+        }
+        const probe = window.__hpProbe();
+        const btnRaw = face.classList.contains('raw');
+        fire(face, 'pointerup', br.left + br.width / 2, br.top + br.height / 2);
+        const flick = document.querySelector('#feelBenchPatterns [data-feelpattern="flick"]');
+        if (flick) flick.click();
+        return { probe, btnRaw };
+      })()`
+    );
+    await new Promise((resolve) => setTimeout(resolve, 220));
+
+    feelLabProbe = await win.webContents.executeJavaScript(
+      `(() => {
+        const search = document.getElementById('feelSearch');
+        const visible = () => Array.from(document.querySelectorAll('#feelGrid .feel-row')).filter((el) => !el.hidden).length;
+        search.value = 'trigger';
+        search.dispatchEvent(new Event('input', { bubbles: true }));
+        const searchState = {
+          query: search.value,
+          matches: document.getElementById('feelSearchCount').textContent,
+          visible: visible(),
+          note: document.getElementById('feelMapNote').textContent
+        };
+        search.value = '';
+        search.dispatchEvent(new Event('input', { bubbles: true }));
+        const triggers = document.querySelector('[data-feelgroup="triggers"]');
+        if (triggers) triggers.click();
+        const row = document.querySelector('#feelGrid .feel-row[data-key="trigHaptic"]');
+        if (row) row.querySelector('.feel-label').click();
+        const c = document.getElementById('content');
+        const grid = document.getElementById('feelGrid');
+        if (c && grid) c.scrollTop += grid.getBoundingClientRect().top - c.getBoundingClientRect().top - 88;
+        return {
+          search: searchState,
+          group: document.getElementById('feelGroupName') ? document.getElementById('feelGroupName').textContent : null,
+          inspector: document.getElementById('feelInspectLabel') ? document.getElementById('feelInspectLabel').textContent : null,
+          desc: document.getElementById('feelInspectDesc') ? document.getElementById('feelInspectDesc').textContent : null,
+          tags: document.getElementById('feelInspectTags') ? document.getElementById('feelInspectTags').textContent.trim() : null,
+          selected: !!document.querySelector('#feelGrid .feel-row.selected'),
+          visible: visible(),
+          bench: window.__hpProbe()
+        };
+      })()`
+    );
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    const feelRowsShot = await win.webContents.capturePage();
+    fs.writeFileSync(path.join(outDir, 'feel-rows.png'), feelRowsShot.toPNG());
+
+    await win.webContents.executeJavaScript(
+      `(() => {
+        const c = document.getElementById('content');
+        const ins = document.getElementById('feelInspector');
+        if (c && ins) c.scrollTop += ins.getBoundingClientRect().top - c.getBoundingClientRect().top - 88;
+      })()`
+    );
+    await new Promise((resolve) => setTimeout(resolve, 360));
+    const feelInspectorShot = await win.webContents.capturePage();
+    fs.writeFileSync(path.join(outDir, 'feel-inspector.png'), feelInspectorShot.toPNG());
+
     await win.loadFile(path.join(__dirname, 'src', 'splash.html'));
     await new Promise((resolve) => setTimeout(resolve, 1600));
     let splashShot = null;
@@ -694,7 +802,7 @@ async function runSmoke(win) {
     if (splashShot) fs.writeFileSync(path.join(outDir, 'splash.png'), splashShot.toPNG());
     else errors.push('splash capture unavailable');
 
-    console.log('SMOKE_RESULT ' + JSON.stringify({ errors, probe, galleryProbe, feelProbe, hidProbe, lightTest }, null, 2));
+    console.log('SMOKE_RESULT ' + JSON.stringify({ errors, probe, galleryProbe, feelProbe, feelBenchProbe, feelManualProbe, feelLabProbe, hidProbe, lightTest }, null, 2));
   } catch (err) {
     console.error('SMOKE_ERROR ' + (err && err.stack ? err.stack : err));
     process.exitCode = 1;
